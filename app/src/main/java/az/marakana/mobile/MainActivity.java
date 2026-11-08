@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -43,6 +44,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -77,6 +79,8 @@ import javax.crypto.spec.GCMParameterSpec;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.TimeZone;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -4962,6 +4966,7 @@ public class MainActivity extends Activity {
         boolean canSend = result.optBoolean("can_send", result.optBoolean("is_master", false));
         JSONObject capabilities = result.optJSONObject("capabilities");
         boolean targetBranchSupported = capabilities != null && capabilities.optBoolean("target_branch_messages", false);
+        boolean recurringSupported = capabilities != null && capabilities.optBoolean("recurring_messages", false);
         JSONArray branches = result.optJSONArray("branches");
 
         Button send = button("＋ Yeni mesaj göndər", canSend ? BLUE : Color.rgb(230, 235, 240), canSend ? Color.WHITE : MUTED);
@@ -4971,9 +4976,57 @@ public class MainActivity extends Activity {
                 toast("Yeni mesaj göndərmək üçün Master Token bağlı PC-yə qoşulun.");
                 return;
             }
-            composeBranchMessage(branches, targetBranchSupported);
+            composeBranchMessage(branches, targetBranchSupported, recurringSupported);
         });
         spacer(body, 12);
+
+        if (canSend && recurringSupported) {
+            JSONArray plans = result.optJSONArray("schedules");
+            body.addView(text("Təkrarlanan mesaj planları", 16, TEXT, true));
+            spacer(body, 8);
+            if (plans == null || plans.length() == 0) {
+                body.addView(text("Aktiv mesaj planı yoxdur.", 12, MUTED, false));
+            } else {
+                String[] repeatNames = {"", "Hər gün", "Hər həftə", "Ayda 1 dəfə"};
+                for (int j = 0; j < plans.length(); j++) {
+                    JSONObject plan = plans.optJSONObject(j);
+                    if (plan == null) continue;
+                    int scheduleId = plan.optInt("id", 0);
+                    String repeatKey = plan.optString("repeat", "");
+                    String label = "daily".equals(repeatKey) ? repeatNames[1] : ("weekly".equals(repeatKey) ? repeatNames[2] : repeatNames[3]);
+                    String target = plan.optInt("target_branch_id", 0) == 0 ? "Bütün filiallar" : plan.optString("target_branch_name", "Filial");
+                    LinearLayout planCard = new LinearLayout(this);
+                    planCard.setOrientation(LinearLayout.VERTICAL);
+                    planCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    planCard.setBackground(bg(CARD, 14, BORDER));
+                    planCard.addView(text(label + " • " + target, 13, TEXT, true));
+                    planCard.addView(text("Növbəti: " + plan.optString("next_run_at", "") + " (Bakı)", 12, MUTED, false));
+                    planCard.addView(text(plan.optString("message", ""), 13, TEXT, false));
+                    Button stop = button("Dayandır", Color.rgb(250, 229, 229), Color.rgb(145, 45, 45));
+                    planCard.addView(stop);
+                    stop.setOnClickListener(v -> new AlertDialog.Builder(this)
+                            .setTitle("Planı dayandır")
+                            .setMessage("Bu mesajın gələcək göndərişləri dayandırılsın?")
+                            .setNegativeButton("Xeyr", null)
+                            .setPositiveButton("Dayandır", (d, which) -> {
+                                JSONObject payload = new JSONObject();
+                                try { payload.put("schedule_id", scheduleId); } catch (Exception ignored) {}
+                                postJson("/api/mobile/messages/schedule/cancel", payload, response -> {
+                                    if (!response.optBoolean("ok", false)) {
+                                        toast(response.optString("message", "Plan dayandırılmadı."));
+                                        return;
+                                    }
+                                    toast("Mesaj planı dayandırıldı.");
+                                    showBranchMessages();
+                                });
+                            }).show());
+                    LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    pl.setMargins(0, 0, 0, dp(8));
+                    body.addView(planCard, pl);
+                }
+            }
+            spacer(body, 16);
+        }
 
         JSONArray messages = result.optJSONArray("messages");
         if (messages == null || messages.length() == 0) {
@@ -5055,7 +5108,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void composeBranchMessage(JSONArray branches, boolean targetBranchSupported) {
+    private void composeBranchMessage(JSONArray branches, boolean targetBranchSupported, boolean recurringSupported) {
         if (!canAdmin && !"admin".equals(role)) {
             toast("Mesaj göndərmək yalnız Admin üçün açıqdır.");
             return;
@@ -5114,9 +5167,47 @@ public class MainActivity extends Activity {
         field.setBackground(bg(CARD, 14, BORDER));
         form.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
 
+        spacer(form, 12);
+        form.addView(text("Təkrarlanma", 13, MUTED, true));
+        String[] repeatLabels = {"1 dəfə", "Hər gün", "Hər həftə", "Ayda 1 dəfə"};
+        String[] repeatValues = {"once", "daily", "weekly", "monthly"};
+        Spinner repeatSpinner = new Spinner(this);
+        ArrayAdapter<String> repeatAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, repeatLabels);
+        repeatAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        repeatSpinner.setAdapter(repeatAdapter);
+        repeatSpinner.setBackground(bg(CARD, 14, BORDER));
+        form.addView(repeatSpinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
+        Calendar bakuNow = Calendar.getInstance(TimeZone.getTimeZone("Asia/Baku"));
+        final int[] sendHour = {bakuNow.get(Calendar.HOUR_OF_DAY)};
+        final int[] sendMinute = {bakuNow.get(Calendar.MINUTE)};
+        spacer(form, 7);
+        TextView clockHint = text("Hər həftə bugünkü həftə günü; ayda 1 dəfə bugünkü tarix. Saat Bakı vaxtı ilədir.", 12, MUTED, false);
+        Button clockButton = button(String.format(Locale.ROOT, "Saat seç: %02d:%02d (Bakı)", sendHour[0], sendMinute[0]), CARD, TEXT);
+        clockButton.setOnClickListener(v -> new TimePickerDialog(this, (picker, hour, minute) -> {
+            sendHour[0] = hour;
+            sendMinute[0] = minute;
+            clockButton.setText(String.format(Locale.ROOT, "Saat seç: %02d:%02d (Bakı)", hour, minute));
+        }, sendHour[0], sendMinute[0], true).show());
+        form.addView(clockHint);
+        form.addView(clockButton);
+        repeatSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean scheduled = position > 0;
+                clockHint.setVisibility(scheduled ? View.VISIBLE : View.GONE);
+                clockButton.setVisibility(scheduled ? View.VISIBLE : View.GONE);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        clockHint.setVisibility(View.GONE);
+        clockButton.setVisibility(View.GONE);
+
+        ScrollView formScroll = new ScrollView(this);
+        formScroll.setFillViewport(false);
+        formScroll.addView(form);
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Yeni mesaj")
-                .setView(form)
+                .setView(formScroll)
                 .setNegativeButton("Ləğv", null)
                 .setPositiveButton("Göndər", null)
                 .create();
@@ -5130,6 +5221,13 @@ public class MainActivity extends Activity {
             if (selectedPos < 0 || selectedPos >= targetIds.size()) selectedPos = 0;
             int targetBranchId = targetIds.get(selectedPos);
             String targetLabel = targetLabels.get(selectedPos);
+            int repeatPos = repeatSpinner.getSelectedItemPosition();
+            if (repeatPos < 0 || repeatPos >= repeatValues.length) repeatPos = 0;
+            String repeat = repeatValues[repeatPos];
+            if (!"once".equals(repeat) && !recurringSupported) {
+                toast("Təkrarlanma üçün Filial Mesajları v1.0.4 pluginini quraşdırın.");
+                return;
+            }
             if (targetBranchId > 0 && !targetBranchSupported) {
                 toast("Konkret filial seçimi server tərəfindən dəstəklənmir. Plugin-i yeniləyin.");
                 return;
@@ -5139,6 +5237,10 @@ public class MainActivity extends Activity {
             try {
                 payload.put("message", message);
                 payload.put("target_branch_id", targetBranchId);
+                payload.put("repeat", repeat);
+                if (!"once".equals(repeat)) {
+                    payload.put("send_time", String.format(Locale.ROOT, "%02d:%02d", sendHour[0], sendMinute[0]));
+                }
             } catch (Exception ignoredEx) {}
             dialog.dismiss();
             final int sentTargetBranchId = targetBranchId;
@@ -5148,7 +5250,9 @@ public class MainActivity extends Activity {
                     toast(result.optString("message", "Mesaj göndərilmədi."));
                     return;
                 }
-                if (sentTargetBranchId > 0) toast("Mesaj " + sentTargetLabel + " filialına göndərildi.");
+                if (result.optBoolean("scheduled", false)) {
+                    toast("Mesaj planı saxlanıldı. Növbəti: " + result.optString("next_run_at", "") + " Bakı vaxtı");
+                } else if (sentTargetBranchId > 0) toast("Mesaj " + sentTargetLabel + " filialına göndərildi.");
                 else toast("Mesaj bütün filiallara göndərildi.");
                 showBranchMessages();
             });
@@ -10067,6 +10171,7 @@ public class MainActivity extends Activity {
         // v178: Eyni Rental V2 serverinin mövcud rental_return action-u.
         if (value.equals("/api/mobile/rental/return")) return "/wp-json/marakana-rental/v2/rentals";
 
+        if (value.equals("/api/mobile/messages/schedule/cancel")) return DIRECT_BRANCH_MESSAGES_API + "/schedules/cancel";
         if (value.equals("/api/mobile/messages")) return DIRECT_BRANCH_MESSAGES_API + "/messages";
         return "";
     }

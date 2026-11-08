@@ -1,10 +1,15 @@
-Marakana Mobile v178 — İcarə Panelində Təhvil al
+Marakana Mobile v179 — Mesaj qutusunda təkrarlanan filial mesajları
 
-1. Bu ZIP içindəki layihə fayllarını GitHub repository root qovluğuna qoyun.
-2. Actions → Build Marakana Mobile Native v178 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v178-permanent-update-apk
-   İçində APK: MarakanaMobile-v178-release.apk
+1. Bu ZIP layihə fayllarını GitHub repository kökünə yerləşdirin.
+2. Actions → Build Marakana Mobile Native v179 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v179-permanent-update-apk
+   İçində APK: MarakanaMobile-v179-release.apk
 4. APK-ni WordPress Marakana Mobile Yeniləmələr v1.0.2 plaginindən yayımlayın.
-   APK manifesti versionCode 178 və versionName 3.5.39-native-v178 göstərir.
+   APK manifestində versionCode 179 və versionName 3.5.40-native-v179 olacaq.
 
-QEYD: Local IP üçün PC v1675 mobil API yenilənməsi vacibdir. Online rejim hazır WordPress Rental V2 rentals POST vasitəsilə işləyir. Build üçün MARAKANA_KEYSTORE_* secret-ləri tələb olunur.
+Mesajların hər gün, hər həftə və ayda 1 dəfə avtomatik yayımı üçün WordPress
+Marakana Filial Mesajları v1.0.4 pluginini yeniləyin və WP-Cron-un hər dəqiqə
+server tərəfdən işləməsini təmin edin.
+Online rejim: mobil birbaşa WordPress REST API-dən istifadə edir.
+Local IP: Marakana PC v1676 quraşdırılmalıdır.
+GitHub release build üçün əvvəlki MARAKANA_KEYSTORE_* secret-ləri saxlayın.
