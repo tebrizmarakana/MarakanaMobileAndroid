@@ -1,3 +1,9 @@
+# Marakana Mobile v180 — Mesaj Qutusunda uzun mətnlər
+
+Baza: v179. Mesaj siyahısında və təkrarlanan plan kartlarında mesaj mətninin hündürlüyü sabitdir; uzun mətni kartın daxilində barmaqla sürüşdürmək olar. Mesaj məlumatı, təsdiq, təkrarlanma və göndərmə funksiyaları dəyişdirilməyib.
+
+versionCode=180, versionName=3.5.41-native-v180.
+
 # Marakana Mobile v178 — İcarə Panelində Təhvil al
 
 Baza: v177 (açılış videosu silinmiş tam Android layihəsi).

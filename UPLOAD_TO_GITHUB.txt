@@ -1,11 +1,11 @@
-Marakana Mobile v179 — Mesaj qutusunda təkrarlanan filial mesajları
+Marakana Mobile v180 — Mesaj Qutusunda sabit ölçülü, scroll-lu mətn sahəsi
 
 1. Bu ZIP layihə fayllarını GitHub repository kökünə yerləşdirin.
-2. Actions → Build Marakana Mobile Native v179 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v179-permanent-update-apk
-   İçində APK: MarakanaMobile-v179-release.apk
+2. Actions → Build Marakana Mobile Native v180 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v180-permanent-update-apk
+   İçində APK: MarakanaMobile-v180-release.apk
 4. APK-ni WordPress Marakana Mobile Yeniləmələr v1.0.2 plaginindən yayımlayın.
-   APK manifestində versionCode 179 və versionName 3.5.40-native-v179 olacaq.
+   APK manifestində versionCode 180 və versionName 3.5.40-native-v180 olacaq.
 
 Mesajların hər gün, hər həftə və ayda 1 dəfə avtomatik yayımı üçün WordPress
 Marakana Filial Mesajları v1.0.4 pluginini yeniləyin və WP-Cron-un hər dəqiqə

@@ -4961,6 +4961,35 @@ public class MainActivity extends Activity {
         loadJson("/api/mobile/messages", result -> renderBranchMessages(body, result));
     }
 
+    // v180: Fixed-height inner scroll area keeps long messages readable without expanding cards.
+    private ScrollView branchMessageScrollableText(String value, int heightDp) {
+        ScrollView inner = new ScrollView(this);
+        inner.setFillViewport(false);
+        inner.setVerticalScrollBarEnabled(true);
+        inner.setSmoothScrollingEnabled(true);
+        inner.setNestedScrollingEnabled(true);
+        TextView contentText = text(value == null ? "" : value, 15, TEXT, false);
+        contentText.setGravity(Gravity.TOP | Gravity.START);
+        contentText.setPadding(0, dp(5), dp(9), dp(7));
+        inner.addView(contentText, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // This ScrollView is nested in the inbox scrolling page: gestures inside it scroll the message.
+        inner.setOnTouchListener((v, event) -> {
+            if (v.getParent() != null) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
+            }
+            return false;
+        });
+        inner.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)));
+        return inner;
+    }
+
     private void renderBranchMessages(LinearLayout body, JSONObject result) {
         body.removeAllViews();
         boolean canSend = result.optBoolean("can_send", result.optBoolean("is_master", false));
@@ -5001,7 +5030,7 @@ public class MainActivity extends Activity {
                     planCard.setBackground(bg(CARD, 14, BORDER));
                     planCard.addView(text(label + " • " + target, 13, TEXT, true));
                     planCard.addView(text("Növbəti: " + plan.optString("next_run_at", "") + " (Bakı)", 12, MUTED, false));
-                    planCard.addView(text(plan.optString("message", ""), 13, TEXT, false));
+                    planCard.addView(branchMessageScrollableText(plan.optString("message", ""), 96));
                     Button stop = button("Dayandır", Color.rgb(250, 229, 229), Color.rgb(145, 45, 45));
                     planCard.addView(stop);
                     stop.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -5057,10 +5086,8 @@ public class MainActivity extends Activity {
             }
             spacer(card, 7);
 
-            TextView message = text(row.optString("message", ""), 16, TEXT, false);
-            message.setGravity(Gravity.START);
-            message.setPadding(0, 0, 0, dp(4));
-            card.addView(message, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // Keep the message area at a standard height; scroll inside to read long content.
+            card.addView(branchMessageScrollableText(row.optString("message", ""), 150));
 
             if (masterView) {
                 JSONArray acks = row.optJSONArray("acks");
