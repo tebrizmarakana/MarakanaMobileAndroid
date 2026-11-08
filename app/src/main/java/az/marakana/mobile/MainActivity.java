@@ -3903,6 +3903,15 @@ public class MainActivity extends Activity {
         double outstanding = row.optDouble("outstanding_amount", 0);
         double deposit = row.optDouble("deposit_amount", 0);
         c.addView(text("Qalıq borc: " + money(outstanding) + "  •  Depozit: " + money(deposit), 13, outstanding > 0.001 ? ORANGE : MUTED, true));
+        // v178: İcarə V2 aktiv kartından birbaşa təhvil alma.
+        // Status və filial serverdə yenidən yoxlanır; bu düymə lokal statusu dəyişmir.
+        if (isRentalReturnCandidate(row)) {
+            Button returnButton = button("✓ Təhvil al", GREEN, Color.WHITE);
+            LinearLayout.LayoutParams returnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            returnLp.setMargins(0, dp(10), 0, 0);
+            c.addView(returnButton, returnLp);
+            returnButton.setOnClickListener(v -> confirmRentalReturn(row));
+        }
         c.setClickable(true);
         c.setOnClickListener(v -> showRentalActiveDetails(row));
         return c;
@@ -4351,7 +4360,91 @@ public class MainActivity extends Activity {
         msg.append("Ödənib: ").append(money(row.optDouble("paid_amount", 0))).append("\n");
         msg.append("Qalıq borc: ").append(money(row.optDouble("outstanding_amount", 0))).append("\n");
         msg.append("Depozit: ").append(money(row.optDouble("deposit_amount", 0)));
-        new AlertDialog.Builder(this).setTitle(row.optString("customer_name", "Aktiv icarə")).setMessage(msg.toString()).setPositiveButton("Bağla", null).show();
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(row.optString("customer_name", "Aktiv icarə"))
+                .setMessage(msg.toString())
+                .setPositiveButton("Bağla", null);
+        if (isRentalReturnCandidate(row)) {
+            dialog.setNeutralButton("Təhvil al", (d, w) -> confirmRentalReturn(row));
+        }
+        dialog.show();
+    }
+
+    // v178: PC İcarə V2 ilə eyni, server-authoritative rental_return action.
+    // Təsdiqsiz göndərilmir, UUID boşdursa əməliyyat mümkün deyil.
+    private boolean isRentalReturnCandidate(JSONObject row) {
+        if (row == null || row.optString("rental_uuid", "").trim().isEmpty()) return false;
+        String status = row.optString("status", "active").trim().toLowerCase(Locale.ROOT);
+        return "active".equals(status) || "overdue".equals(status);
+    }
+
+    private final Map<String, String> rentalReturnPendingOperationIds = new HashMap<>();
+    private final Set<String> rentalReturnsInFlight = new HashSet<>();
+
+    private void confirmRentalReturn(JSONObject row) {
+        if (!requireMobileFeature("rental")) return;
+        if (!isRentalReturnCandidate(row)) {
+            toast("Bu icarə artıq aktiv deyil. Siyahını yeniləyin.");
+            return;
+        }
+        String rentalUuid = row.optString("rental_uuid", "").trim();
+        if (rentalReturnsInFlight.contains(rentalUuid)) return;
+        String customer = row.optString("customer_name", "Müştəri").trim();
+        if (customer.isEmpty()) customer = "Müştəri";
+        double outstanding = Math.max(0, row.optDouble("outstanding_amount", 0));
+        String message = outstanding > 0.001
+                ? customer + " üçün " + money(outstanding) + " qalıq borc var.\n\n"
+                  + "İcarə təhvil alınsa da borc Borc Dəftərində qalacaq. Davam edilsin?"
+                : customer + " üçün aktiv icarə təhvil alınıb Tarixçəyə keçirilsin?";
+        new AlertDialog.Builder(this)
+                .setTitle("İcarə Paneli • Təhvil al")
+                .setMessage(message)
+                .setNegativeButton("Xeyr", null)
+                .setPositiveButton("Təhvil al", (d, w) -> returnActiveRental(row))
+                .show();
+    }
+
+    private void returnActiveRental(JSONObject row) {
+        if (!isRentalReturnCandidate(row)) return;
+        String rentalUuid = row.optString("rental_uuid", "").trim();
+        if (!rentalReturnsInFlight.add(rentalUuid)) return;
+        String operationId = rentalReturnPendingOperationIds.get(rentalUuid);
+        if (operationId == null || operationId.isEmpty()) {
+            operationId = "mobile-rental-return-" + java.util.UUID.randomUUID();
+            rentalReturnPendingOperationIds.put(rentalUuid, operationId);
+        }
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "rental_return");
+            payload.put("operation_id", operationId);
+            payload.put("rental_uuid", rentalUuid);
+        } catch (Exception ex) {
+            rentalReturnsInFlight.remove(rentalUuid);
+            toast("İcarə məlumatları hazırlanmadı.");
+            return;
+        }
+        AlertDialog progress = showRentalCenteredLoading("İcarə təhvil alınır...");
+        postJson("/api/mobile/rental/return", payload, result -> {
+            if (progress.isShowing()) progress.dismiss();
+            rentalReturnsInFlight.remove(rentalUuid);
+            if (!result.optBoolean("ok", false)) {
+                // Cavabda ok yoxdur və ya false-dursa uğur kimi qəbul edilmir.
+                toast(result.optString("message", "İcarə təhvil alınmadı."));
+                showRental("active");
+                return;
+            }
+            rentalReturnPendingOperationIds.remove(rentalUuid);
+            toast(result.optString("message", "İcarə təhvil alındı və Tarixçəyə keçirildi."));
+            showRental("active");
+        }, ex -> {
+            if (progress.isShowing()) progress.dismiss();
+            rentalReturnsInFlight.remove(rentalUuid);
+            // Şəbəkə xətası statusun qeyri-müəyyən olması deməkdir: eyni operation_id saxlanılır.
+            // Server yenidən eyni id ilə çağırıldıqda əlavə təhvil yaratmır.
+            String error = ex == null || ex.getMessage() == null ? "Bağlantı xətası" : ex.getMessage();
+            toast("Təhvil nəticəsi yoxlanmadı: " + error);
+            showRental("active");
+        });
     }
 
     private void showRentalCustomerDetails(JSONObject row) {
@@ -9971,6 +10064,8 @@ public class MainActivity extends Activity {
         if (value.equals("/api/mobile/rental/customer_approve")) return "/wp-json/marakana-rental/v2/customers";
         if (value.equals("/api/mobile/rental/quote")) return DIRECT_RENTAL_MOBILE_API + "/quote";
         if (value.equals("/api/mobile/rental/create")) return DIRECT_RENTAL_MOBILE_API + "/create";
+        // v178: Eyni Rental V2 serverinin mövcud rental_return action-u.
+        if (value.equals("/api/mobile/rental/return")) return "/wp-json/marakana-rental/v2/rentals";
 
         if (value.equals("/api/mobile/messages")) return DIRECT_BRANCH_MESSAGES_API + "/messages";
         return "";

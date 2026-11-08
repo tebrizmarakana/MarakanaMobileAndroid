@@ -1,55 +1,10 @@
-Marakana Mobile v177 — Açılış videosu ləğv edilib
+Marakana Mobile v178 — İcarə Panelində Təhvil al
 
-1. ZIP-i açın. İçindəki layihənin BÜTÜN fayllarını GitHub repository kökünə yükləyin.
-   Köhnə `app/src/main/res/raw/marakana_opening.mp4` faylı GitHub repo-da QALIBSA,
-   onu da silin. Əks halda köhnə video resurs kimi APK-da qala bilər (işə düşməsə də).
-2. GitHub Actions -> "Build Marakana Mobile Native v177 RELEASE APK" iş axınını çalışdırın.
-   push main/master qolunda avtomatik build də başladır.
-3. Artifact: `MarakanaMobile-v177-permanent-update-apk`
-   İçində APK: `MarakanaMobile-v177-release.apk`.
-4. GitHub Secrets-dəki MARAKANA_KEYSTORE_* parametrlərini dəyişməyin.
-   Cari v176/v175 üzərinə update yalnız eyni release sertifikatı ilə quraşır.
-5. WordPress-də Marakana Mobile Yeniləmələr plugin v1.0.2-də APK-ni yükləyin.
-   Plugin versiyanı özü tanıyacaq: versionCode 177, versionName 3.5.38-native-v177.
-6. Android telefonda ilkin start, launcher ilə təkrar açılış, login, auto-login,
-   dashboard və məcburi yeniləmə ssenarilərini yoxlayın.
+1. Bu ZIP içindəki layihə fayllarını GitHub repository root qovluğuna qoyun.
+2. Actions → Build Marakana Mobile Native v178 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v178-permanent-update-apk
+   İçində APK: MarakanaMobile-v178-release.apk
+4. APK-ni WordPress Marakana Mobile Yeniləmələr v1.0.2 plaginindən yayımlayın.
+   APK manifesti versionCode 178 və versionName 3.5.39-native-v178 göstərir.
 
-Qeyd: Bu ZIP APK deyil, mənbə kodudur. Android SDK olmadığı üçün burada
-imzalı release APK qurulmayıb. v177 v176 əsasında hazırlanıb.
-
-=================== TARİXİ MƏLUMATLAR ===================
-
-Marakana Mobile v169 — GitHub quruluşu
-1. ZIP-i aç; içindəki layihə fayllarını MarakanaMobileAndroid repository kökünə yüklə (mövcud faylların üzərinə yaz).
-2. GitHub Actions -> Build Marakana Mobile Native v169 RELEASE APK -> Run workflow.
-3. Artifact: MarakanaMobile-v169-permanent-update-apk.
-4. Daimi release signing secrets-i saxla; keystore-u dəyişmə.
-5. PC v1662, Filiallar WordPress plugin v1.0.5.
-
----
-
-Marakana Mobile v142 GitHub upload
-
-1) Daimi signing üçün mövcud GitHub Secret-lər olduğu kimi qalır.
-2) Bu TAM layihənin içindəkiləri repo kökünə yüklə və köhnə faylların üstünə yaz.
-3) Commit changes et.
-4) Actions -> Build Marakana Mobile Native v142 RELEASE APK -> Run workflow.
-5) Artifact: MarakanaMobile-v142-permanent-update-apk
-
-v136 əsas dəyişiklik:
-- Online rejimdə sol paneldə Filiallar bölməsi görünür.
-- Filiallar Online / Offline statusu ilə siyahılanır.
-- Online filiala toxunanda çıxış etmədən, cari istifadəçi və aktiv sessiya şifrəsi ilə həmin filiala avtomatik giriş edilir.
-- Cari filial ✓ ilə işarələnir.
-- Offline filiala keçid 30 saniyəlik relay timeout yaratmamaq üçün bloklanır və status göstərilir.
-- Local IP rejiminə toxunulmayıb.
-
-Uyğun server tərəfi:
-- Marakana Remote Gateway v1.2.0 SPEED FIX
-- Marakana PC v1555 MOBILE REMOTE GATEWAY RELAY
-
-
-v136 əsas dəyişiklik:
-- Sol paneldə filial adları cache-dən dərhal görünür.
-- Online/Offline statusları arxa planda ayrıca yenilənir.
-- Filial sahəsi sabit hündürlükdədir; Terminallar/Mətbəx/Borc Dəftəri və digər menyu elementləri status gələndə aşağı-yuxarı tullanmir.
+QEYD: Local IP üçün PC v1675 mobil API yenilənməsi vacibdir. Online rejim hazır WordPress Rental V2 rentals POST vasitəsilə işləyir. Build üçün MARAKANA_KEYSTORE_* secret-ləri tələb olunur.
