@@ -31,6 +31,7 @@ import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Html;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.InputFilter;
@@ -4962,13 +4963,18 @@ public class MainActivity extends Activity {
     }
 
     // v180: Fixed-height inner scroll area keeps long messages readable without expanding cards.
-    private ScrollView branchMessageScrollableText(String value, int heightDp) {
+    private ScrollView branchMessageScrollableText(String value, String richHtml, int heightDp) {
         ScrollView inner = new ScrollView(this);
         inner.setFillViewport(false);
         inner.setVerticalScrollBarEnabled(true);
         inner.setSmoothScrollingEnabled(true);
         inner.setNestedScrollingEnabled(true);
         TextView contentText = text(value == null ? "" : value, 15, TEXT, false);
+        // Server-sanitized rich HTML: bold, italic, size/color and paragraphs.
+        // Plain fallback remains for older messages; no WebView/JavaScript.
+        if (richHtml != null && !richHtml.isEmpty()) {
+            contentText.setText(Html.fromHtml(richHtml, Html.FROM_HTML_MODE_COMPACT));
+        }
         contentText.setGravity(Gravity.TOP | Gravity.START);
         contentText.setPadding(0, dp(5), dp(9), dp(7));
         inner.addView(contentText, new ScrollView.LayoutParams(
@@ -5030,7 +5036,7 @@ public class MainActivity extends Activity {
                     planCard.setBackground(bg(CARD, 14, BORDER));
                     planCard.addView(text(label + " • " + target, 13, TEXT, true));
                     planCard.addView(text("Növbəti: " + plan.optString("next_run_at", "") + " (Bakı)", 12, MUTED, false));
-                    planCard.addView(branchMessageScrollableText(plan.optString("message", ""), 96));
+                    planCard.addView(branchMessageScrollableText(plan.optString("message", ""), plan.optString("message_html", ""), 96));
                     Button stop = button("Dayandır", Color.rgb(250, 229, 229), Color.rgb(145, 45, 45));
                     planCard.addView(stop);
                     stop.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -5087,7 +5093,7 @@ public class MainActivity extends Activity {
             spacer(card, 7);
 
             // Keep the message area at a standard height; scroll inside to read long content.
-            card.addView(branchMessageScrollableText(row.optString("message", ""), 150));
+            card.addView(branchMessageScrollableText(row.optString("message", ""), row.optString("message_html", ""), 150));
 
             if (masterView) {
                 JSONArray acks = row.optJSONArray("acks");
@@ -5239,8 +5245,8 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Göndər", null)
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String message = field.getText().toString().trim();
-            if (message.isEmpty()) {
+            String message = field.getText().toString();
+            if (message.trim().isEmpty()) {
                 toast("Mesaj mətnini yazın.");
                 return;
             }

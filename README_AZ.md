@@ -1,8 +1,15 @@
-# Marakana Mobile v180 — Mesaj Qutusunda uzun mətnlər
+# Marakana Mobile v181 — Filial Mesajlarında Formatlı Mətn
+
+- PC-də göndərilən WordPress v1.0.5 `message_html` sahəsi mobil mesaj qutusunda dəstəklənən HTML üslubları ilə göstərilir.
+- Köhnə mesajlar əvvəlki sadə mətn kimi görünür. Daxili scroll sahəsi və kart ölçüləri dəyişməyib.
+- Yeni göndərilən mobil mesajlar sadə mətn şəklindədir; PC-də yapışdırılan format mobil alıcıya da ötürülür.
+- `versionCode=181`, `versionName=3.5.42-native-v181`, imzalama sertifikatı saxlanır.
+
+# Marakana Mobile v181 — Mesaj Qutusunda uzun mətnlər
 
 Baza: v179. Mesaj siyahısında və təkrarlanan plan kartlarında mesaj mətninin hündürlüyü sabitdir; uzun mətni kartın daxilində barmaqla sürüşdürmək olar. Mesaj məlumatı, təsdiq, təkrarlanma və göndərmə funksiyaları dəyişdirilməyib.
 
-versionCode=180, versionName=3.5.41-native-v180.
+versionCode=181, versionName=3.5.41-native-v181.
 
 # Marakana Mobile v178 — İcarə Panelində Təhvil al
 
