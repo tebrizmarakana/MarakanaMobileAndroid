@@ -1,5 +1,5 @@
 @echo off
-echo Marakana Mobile v178 permanent RELEASE signing GitHub Actions ile qurulur.
+echo Marakana Mobile v182 permanent RELEASE signing GitHub Actions ile qurulur.
 echo Local build ucun MARAKANA_KEYSTORE_PATH ve signing env deyisenleri lazimdir.
 echo En rahat yol: GitHub Actions - Build Marakana Mobile Native RELEASE APK.
 pause

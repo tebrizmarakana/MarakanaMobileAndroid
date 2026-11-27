@@ -1,3 +1,19 @@
+# Marakana Mobile v182 — WhatsApp mesajında Məxfi kod
+
+Baza: tam Android v181 (`3.5.42-native-v181`) layihəsi.
+
+**Hesablar / Satılanlar / İcarə → Məlumatı göndər** əməliyyatı müştərinin nömrəsinə
+WhatsApp və ya WhatsApp Business mesajı hazırlayır. Həmin hesab sətrinin `secret_code`
+sahəsi doldurulubsa e-mailin altında `🔐 *Məxfi kod:* ...` əlavə olunur.
+Məxfi kod boşdursa mesajda bu sətir olmur. Fərqli hesabın məxfi kodu oxunmur.
+Digər satış/icarə hesab məlumatları və müştərinin nömrəsi dəyişmir.
+
+**Göndərilmə:** WhatsApp-a hazırlanmış mesajla keçid açılır; son **Göndər** düyməsini
+istifadəçi özü basır. Tətbiq mesajı səssiz və avtomatik göndərmir.
+
+`versionCode=182`, `versionName=3.5.43-native-v182` və `applicationId=az.marakana.mobile`.
+Əvvəlki release imzalama sertifikatı ilə imzalanmalıdır. WordPress/PC dəyişmir.
+
 # Marakana Mobile v181 — Filial Mesajlarında Formatlı Mətn
 
 - PC-də göndərilən WordPress v1.0.5 `message_html` sahəsi mobil mesaj qutusunda dəstəklənən HTML üslubları ilə göstərilir.

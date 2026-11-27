@@ -6571,6 +6571,12 @@ public class MainActivity extends Activity {
             message.append("🎮 *Oyun:* ").append(gameName).append("\n");
         }
         message.append("📧 *E-mail:* ").append(row.optString("email", "—")).append("\n");
+        // v182: Məlumatı göndər — yalnız bu hesaba məxsus, doldurulmuş Məxfi kodu
+        // müştəriyə WhatsApp mesajında göstər. Boş kod üçün heç bir sətir əlavə etmə.
+        String secretCode = row.optString("secret_code", "").trim();
+        if (!secretCode.isEmpty()) {
+            message.append("🔐 *Məxfi kod:* ").append(secretCode).append("\n");
+        }
         message.append("🏷️ *Növ:* ").append(row.optString("account_type", "—")).append("\n");
         message.append("🕹️ *Konsol:* ").append(row.optString("console", "—")).append("\n");
         message.append("💰 *Qiymət:* ").append(row.optString("price_formatted", money(row.optDouble("price", 0)))).append("\n");

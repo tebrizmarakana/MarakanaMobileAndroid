@@ -1,15 +1,14 @@
-Marakana Mobile v181 — Mesaj Qutusunda sabit ölçülü, scroll-lu mətn sahəsi
+Marakana Mobile v182 — Məxfi kod WhatsApp məlumatında
 
-1. Bu ZIP layihə fayllarını GitHub repository kökünə yerləşdirin.
-2. Actions → Build Marakana Mobile Native v181 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v181-permanent-update-apk
-   İçində APK: MarakanaMobile-v181-release.apk
-4. APK-ni WordPress Marakana Mobile Yeniləmələr v1.0.2 plaginindən yayımlayın.
-   APK manifestində versionCode 180 və versionName 3.5.40-native-v181 olacaq.
+1. Layihə ZIP-ni çıxarın, içindəki .github/, app/, build.gradle, settings.gradle və digər
+   layihə fayllarını GitHub repository kökünə yerləşdirin (köhnə faylları əvəz edin).
+2. GitHub Actions → Build Marakana Mobile Native v182 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v182-permanent-update-apk
+   APK adı: MarakanaMobile-v182-release.apk
+   Android versionCode: 182, versionName: 3.5.43-native-v182.
+4. Eyni daimi keystore və MARAKANA_KEYSTORE_* GitHub secrets-ləri lazımdır.
+   İmzasız və ya başqa sertifikatla build edilmiş APK əvvəlki quraşdırmanı yeniləyə bilməz.
+5. APK-ni WordPress Marakana Mobile Yeniləmələr plaginindən paylaşın.
 
-Mesajların hər gün, hər həftə və ayda 1 dəfə avtomatik yayımı üçün WordPress
-Marakana Filial Mesajları v1.0.4 pluginini yeniləyin və WP-Cron-un hər dəqiqə
-server tərəfdən işləməsini təmin edin.
-Online rejim: mobil birbaşa WordPress REST API-dən istifadə edir.
-Local IP: Marakana PC v1676 quraşdırılmalıdır.
-GitHub release build üçün əvvəlki MARAKANA_KEYSTORE_* secret-ləri saxlayın.
+Dəyişiklik: Hesab/Satılanlar → Məlumatı göndər → WhatsApp mesajında kod varsa
+🔐 Məxfi kod sətri də görünür. Son göndərmə istifadəçinin WhatsApp düyməsi ilə edilir.
