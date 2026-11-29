@@ -1,11 +1,11 @@
-Marakana Mobile v182 — Məxfi kod WhatsApp məlumatında
+Marakana Mobile v183 — Online hesabın Universal növləri və yığcam əməliyyat düymələri
 
 1. Layihə ZIP-ni çıxarın, içindəki .github/, app/, build.gradle, settings.gradle və digər
    layihə fayllarını GitHub repository kökünə yerləşdirin (köhnə faylları əvəz edin).
-2. GitHub Actions → Build Marakana Mobile Native v182 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v182-permanent-update-apk
-   APK adı: MarakanaMobile-v182-release.apk
-   Android versionCode: 182, versionName: 3.5.43-native-v182.
+2. GitHub Actions → Build Marakana Mobile Native v183 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v183-permanent-update-apk
+   APK adı: MarakanaMobile-v183-release.apk
+   Android versionCode: 182, versionName: 3.5.44-native-v183.
 4. Eyni daimi keystore və MARAKANA_KEYSTORE_* GitHub secrets-ləri lazımdır.
    İmzasız və ya başqa sertifikatla build edilmiş APK əvvəlki quraşdırmanı yeniləyə bilməz.
 5. APK-ni WordPress Marakana Mobile Yeniləmələr plaginindən paylaşın.

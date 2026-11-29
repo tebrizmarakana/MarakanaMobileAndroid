@@ -1,3 +1,15 @@
+# Marakana Mobile v183 — Online hesabın bağlı Universal versiyaları və yığcam düymələr
+
+- Hesab Satışı → Hesablar: Online hesaba toxunanda açılan əməliyyat pəncərəsinin sonunda eyni e-poçta bağlı **Universal PS5 və Universal PS4** hesabları görünür.
+- Vəziyyətdən asılı deyil: Satılıb, Satılmayıb və İcarə qeydləri göstərilir; bir növ tapılmırsa həmin növ üçün qeyd olmadığını bildirir. Birdən çox eyni növ hesab varsa hər birinin statusu və ID-si göstərilir.
+- Məlumatlar e-poçt üzrə serverin `/overview?section=accounts&search=...` cavabından yenilənir; ayrı e-poçt qeydləri göstərilmir. Şəbəkə xətası ayrıca bildirilir.
+- Sat, İcarə ver, Düzənlə və digər əməliyyat düymələri ikinci izah sətri olmadan yığcam göstərilir. Pəncərə kiçik ekranlarda scroll olur.
+- Əvvəlki WhatsApp Məxfi kodu, hesab satışı, admin/filial bağlantıları saxlanılıb.
+- `versionCode=183`, `versionName=3.5.44-native-v183`, `applicationId=az.marakana.mobile`.
+- Hazır APK deyil; imzalı release APK əvvəlki keystore ilə GitHub Actions-dan hazırlanmalıdır.
+
+---
+
 # Marakana Mobile v182 — WhatsApp mesajında Məxfi kod
 
 Baza: tam Android v181 (`3.5.42-native-v181`) layihəsi.
