@@ -6205,40 +6205,60 @@ public class MainActivity extends Activity {
         });
     }
 
+    // v185: Hesab əməliyyatlarını dar telefon ekranında iki-sütunlu göstər.
+    // İkinci izahedici mətn yalnız accessibility təsvirində qalır, ekranda yoxdur.
     private LinearLayout accountSalesActionRow(int iconRes, String label, String description, int iconColor, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        // v183: əməliyyat düymələrini yığcam saxla; ikinci izah sətri yoxdur.
-        row.setPadding(dp(11), dp(6), dp(11), dp(6));
-        row.setBackground(bg(Color.rgb(249, 251, 253), 13, BORDER));
-        row.setClickable(true);
-        row.setFocusable(true);
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(dp(7), dp(6), dp(5), dp(6));
+        tile.setBackground(bg(Color.rgb(249, 251, 253), 12, BORDER));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setContentDescription(label + (description == null || description.trim().isEmpty() ? "" : ". " + description));
 
         FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(bg(Color.rgb(238, 244, 250), 10, Color.TRANSPARENT));
+        iconBox.setBackground(bg(Color.rgb(238, 244, 250), 9, Color.TRANSPARENT));
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(iconColor);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER);
-        iconBox.addView(icon, iconLp);
-        row.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        iconBox.addView(icon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        tile.addView(iconBox, new LinearLayout.LayoutParams(dp(29), dp(29)));
 
-        LinearLayout labels = new LinearLayout(this);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(label, 14, TEXT, true);
-        labels.addView(title);
-        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        labelsLp.setMargins(dp(10), 0, 0, 0);
-        row.addView(labels, labelsLp);
+        TextView title = text(label, 12, TEXT, true);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setMaxLines(2);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelLp.setMargins(dp(6), 0, 0, 0);
+        tile.addView(title, labelLp);
+        tile.setOnClickListener(v -> action.run());
+        return tile;
+    }
 
-        TextView arrow = text("›", 23, MUTED, false);
-        arrow.setGravity(Gravity.CENTER);
-        row.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(36)));
-        row.setOnClickListener(v -> action.run());
-        return row;
+    // Hər iki əməliyyat bərabər enli bir sətir təşkil edir. Sonuncu təkdirsə
+    // sol yarımda qalır; süni boş düymə yaradılmır.
+    private void addAccountSalesActionTile(LinearLayout grid, LinearLayout tile) {
+        LinearLayout pair = null;
+        int rows = grid.getChildCount();
+        if (rows > 0) {
+            View previous = grid.getChildAt(rows - 1);
+            if (previous instanceof LinearLayout && ((LinearLayout) previous).getChildCount() == 1) {
+                pair = (LinearLayout) previous;
+            }
+        }
+        if (pair == null) {
+            pair = new LinearLayout(this);
+            pair.setOrientation(LinearLayout.HORIZONTAL);
+            pair.setGravity(Gravity.TOP);
+            LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pairLp.setMargins(0, 0, 0, dp(6));
+            grid.addView(pair, pairLp);
+        }
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        tileLp.setMargins(dp(3), 0, dp(3), 0);
+        pair.addView(tile, tileLp);
     }
 
     private void showAccountSalesRecordActions(JSONObject row, JSONObject settings, String section) {
@@ -6256,30 +6276,11 @@ public class MainActivity extends Activity {
         TextView heading = text(title, 18, TEXT, true);
         box.addView(heading);
 
-        // v184: yalnız Online deyil, hər hansı hesabı açanda həmin e-poçta
-        // aid DİGƏR Online / Universal PS5 / Universal PS4 qeydlərini göstər.
-        // Əvvəlcə məzmunu yuxarıda göstəririk ki, uzun əməliyyat siyahısından
-        // sonra görünməz qalmasın.
-        final String linkedEmail = row.optString("email", "").trim();
-        final int selectedAccountId = row.optInt("id", 0);
-        final boolean showLinkedVersions = !linkedEmail.isEmpty()
-                && !normalizeAccountSalesCreateType(row.optString("account_type", "")).isEmpty();
-        LinearLayout linkedVersionsHost = null;
-        if (showLinkedVersions) {
-            spacer(box, 7);
-            box.addView(text("🔗 Bu e-poçta bağlı digər hesablar", 14, TEXT, true));
-            TextView emailLabel = text(linkedEmail, 12, MUTED, false);
-            emailLabel.setPadding(0, dp(2), 0, dp(5));
-            box.addView(emailLabel);
-            linkedVersionsHost = new LinearLayout(this);
-            linkedVersionsHost.setOrientation(LinearLayout.VERTICAL);
-            linkedVersionsHost.addView(text("Universal PS5 / PS4 yoxlanılır...", 12, MUTED, false));
-            box.addView(linkedVersionsHost);
-        }
-        spacer(box, 8);
-
         final AlertDialog[] dialogRef = new AlertDialog[1];
         Runnable dismiss = () -> { if (dialogRef[0] != null) dialogRef[0].dismiss(); };
+        LinearLayout actionsGrid = new LinearLayout(this);
+        actionsGrid.setOrientation(LinearLayout.VERTICAL);
+        box.addView(actionsGrid);
 
         // v116: Hesablar bölməsində hesabı yuxarıda sabit saxlamaq / sabitləməni ləğv etmək.
         if ("accounts".equals(section)) {
@@ -6293,8 +6294,7 @@ public class MainActivity extends Activity {
                         toast(pinned ? "Sabitləmə ləğv edildi." : "Hesab sabitləndi.");
                         showAccountSales("accounts");
                     });
-            box.addView(pin);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, pin);
         }
 
         boolean unsoldSection = ("unsold".equals(section) || "accounts".equals(section)) && unsoldStatus;
@@ -6304,16 +6304,14 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         showAccountSalesFormForStatus(row, settings, "Satılıb", section);
                     });
-            box.addView(sell);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, sell);
 
             LinearLayout rent = accountSalesActionRow(android.R.drawable.ic_menu_recent_history,
                     "İcarə ver", "Müddət seçib hesabı icarəyə ver", ORANGE, () -> {
                         dismiss.run();
                         showAccountSalesFormForStatus(row, settings, "İcarə", section);
                     });
-            box.addView(rent);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, rent);
         }
 
         boolean soldSection = "sold".equals(section) && "Satılıb".equalsIgnoreCase(row.optString("stock_status", "").trim());
@@ -6323,8 +6321,7 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         confirmCopyAccountSaleAsUnsold(row, section);
                     });
-            box.addView(copy);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, copy);
         }
 
         boolean rentalSectionAccount = "rental".equals(section)
@@ -6335,8 +6332,7 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         confirmAccountSalesRentalReturned(row, section);
                     });
-            box.addView(returned);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, returned);
         }
 
         LinearLayout edit = accountSalesActionRow(android.R.drawable.ic_menu_edit,
@@ -6344,8 +6340,7 @@ public class MainActivity extends Activity {
                     dismiss.run();
                     showAccountSalesForm(row, settings, section);
                 });
-        box.addView(edit);
-        spacer(box, 5);
+        addAccountSalesActionTile(actionsGrid, edit);
 
         if (detailActions) {
             LinearLayout detail = accountSalesActionRow(android.R.drawable.ic_menu_info_details,
@@ -6353,16 +6348,14 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         showAccountSalesRecordDetail(row);
                     });
-            box.addView(detail);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, detail);
 
             LinearLayout send = accountSalesActionRow(android.R.drawable.ic_menu_send,
                     "Məlumatı göndər", "WhatsApp ilə müştəriyə göndər", Color.rgb(31, 154, 92), () -> {
                         dismiss.run();
                         sendAccountSalesInfoWhatsApp(row);
                     });
-            box.addView(send);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, send);
         }
 
         if (!"rental".equals(section)) {
@@ -6371,8 +6364,7 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         confirmDeleteAccountSale(row, section);
                     });
-            box.addView(delete);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, delete);
         }
 
         if ("accounts".equals(section)) {
@@ -6381,8 +6373,7 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         openPlayStationAppForAccount(row);
                     });
-            box.addView(psApp);
-            spacer(box, 5);
+            addAccountSalesActionTile(actionsGrid, psApp);
         }
 
         boolean demoSection = "accounts".equals(section) || "sold".equals(section) || "unsold".equals(section);
@@ -6392,7 +6383,26 @@ public class MainActivity extends Activity {
                         dismiss.run();
                         showAccountSalesDemoChooser(row);
                     });
-            box.addView(demo);
+            addAccountSalesActionTile(actionsGrid, demo);
+        }
+
+        // v185: e-poçta bağlı digər hesablar standart hesab kartları kimi
+        // əməliyyat düymələrinin ALTINDA göstərilir və kliklə açılır.
+        final String linkedEmail = row.optString("email", "").trim();
+        final int selectedAccountId = row.optInt("id", 0);
+        final boolean showLinkedVersions = !linkedEmail.isEmpty()
+                && !normalizeAccountSalesCreateType(row.optString("account_type", "")).isEmpty();
+        LinearLayout linkedVersionsHost = null;
+        if (showLinkedVersions) {
+            spacer(box, 8);
+            box.addView(text("🔗 Bu e-poçta bağlı digər hesablar", 14, TEXT, true));
+            TextView emailLabel = text(linkedEmail, 12, MUTED, false);
+            emailLabel.setPadding(0, dp(2), 0, dp(5));
+            box.addView(emailLabel);
+            linkedVersionsHost = new LinearLayout(this);
+            linkedVersionsHost.setOrientation(LinearLayout.VERTICAL);
+            linkedVersionsHost.addView(text("Bağlı hesablar yoxlanılır...", 12, MUTED, false));
+            box.addView(linkedVersionsHost);
         }
 
         TextView close = text("Bağla", 14, BLUE, true);
@@ -6416,7 +6426,7 @@ public class MainActivity extends Activity {
         });
         dialog.show();
         if (showLinkedVersions && linkedVersionsHost != null) {
-            loadAccountSalesLinkedUniversalVersions(linkedEmail, selectedAccountId, linkedVersionsHost, dialog);
+            loadAccountSalesLinkedUniversalVersions(linkedEmail, selectedAccountId, linkedVersionsHost, dialog, settings);
         }
     }
 
@@ -6449,7 +6459,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderAccountSalesLinkedUniversalVersions(LinearLayout host, JSONArray records,
-            String email, int selectedId, boolean serverConfirmed) {
+            String email, int selectedId, boolean serverConfirmed, JSONObject settings, AlertDialog parentDialog) {
         host.removeAllViews();
         int rendered = 0;
         for (String kind : new String[]{"Online", "Universal PS5", "Universal PS4"}) {
@@ -6458,16 +6468,19 @@ public class MainActivity extends Activity {
             for (int i = 0; i < matches.length(); i++) {
                 JSONObject variant = matches.optJSONObject(i);
                 if (variant == null || (selectedId > 0 && variant.optInt("id", 0) == selectedId)) continue;
-                LinearLayout line = new LinearLayout(this);
-                line.setOrientation(LinearLayout.VERTICAL);
-                line.setPadding(dp(10), dp(7), dp(10), dp(7));
-                line.setBackground(bg(Color.rgb(245, 248, 252), 10, BORDER));
-                line.addView(text("🕹️ " + kind, 13, TEXT, true));
-                String status = variant.optString("stock_status", "").trim();
-                if (status.isEmpty()) status = "Naməlum";
-                String idText = variant.optInt("id", 0) > 0 ? "  •  ID: " + variant.optInt("id", 0) : "";
-                line.addView(text("Status: " + status + idText, 12, accountSalesStatusColor(status), true));
-                host.addView(line);
+                // Əsas Hesablar siyahısı ilə EYNİ kart; ayrıca mini-status dizaynı yoxdur.
+                // Status hər variantın özündən alınır, satılan və icarədə olan gizlədilmir.
+                LinearLayout cardView = buildAccountSalesRecordCard(variant, settings, "accounts");
+                String variantStatus = variant.optString("stock_status", "").trim();
+                String actionSection = "Satılıb".equalsIgnoreCase(variantStatus) ? "sold"
+                        : ("İcarə".equalsIgnoreCase(variantStatus) ? "rental" : "accounts");
+                cardView.setOnTouchListener(null);
+                cardView.setOnClickListener(v -> {
+                    if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                    // Satılmamış variant üçün həmin variantın öz ID-si ilə Sat / İcarə ver.
+                    showAccountSalesRecordActions(variant, settings, actionSection);
+                });
+                host.addView(cardView);
                 spacer(host, 4);
                 rendered++;
                 typeRendered++;
@@ -6483,12 +6496,12 @@ public class MainActivity extends Activity {
     }
 
     private void loadAccountSalesLinkedUniversalVersions(String email, int selectedId,
-            LinearLayout host, AlertDialog dialog) {
+            LinearLayout host, AlertDialog dialog, JSONObject settings) {
         // v184: Əsas Hesablar ekranının təzə GET /overview cavabı artıq yaddaşdadır;
         // popupda nəticəni dərhal göstər, server yenilənməsini ayrıca et.
         JSONArray cached = accountSalesEmailAccounts;
         boolean hasCached = countAccountSalesOtherLinkedRows(cached, email, selectedId) > 0;
-        if (hasCached) renderAccountSalesLinkedUniversalVersions(host, cached, email, selectedId, false);
+        if (hasCached) renderAccountSalesLinkedUniversalVersions(host, cached, email, selectedId, false, settings, dialog);
         io.execute(() -> {
             JSONArray records = null;
             String error = null;
@@ -6509,7 +6522,7 @@ public class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed() || dialog == null || !dialog.isShowing()) return;
                 if (message == null && loaded != null) {
                     accountSalesEmailAccounts = loaded;
-                    renderAccountSalesLinkedUniversalVersions(host, loaded, email, selectedId, true);
+                    renderAccountSalesLinkedUniversalVersions(host, loaded, email, selectedId, true, settings, dialog);
                 } else if (!hasCached) {
                     host.removeAllViews();
                     host.addView(text("Bağlı hesablar yüklənmədi: " + message,

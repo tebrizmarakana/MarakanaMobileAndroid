@@ -1,3 +1,13 @@
+# Marakana Mobile v185 — 2 sütun düymələr və bağlı hesabdan satış/icarə
+
+- Hesablar bölməsində hesaba klik zamanı əməliyyat düymələri **bir sətirdə iki ədəd** göstərilir; düymələr yığcamdır, yalnız ikon və əsas ad görünür. Ekran oxuyucusu üçün izah `contentDescription`-da qalır.
+- Açılan pəncərənin **əməliyyat düymələrinin altında** eyni e-poçta aid digər Online/Universal PS5/Universal PS4 hesabları **əsas Hesablar siyahısı ilə eyni kart görünüşü** ilə göstərilir. Satılıb, Satılmayıb və İcarə statuslu hesabların hamısı göstərilir.
+- Bağlı hesaba kliklədikdə onun öz statusuna uyğun pəncərə açılır. Satılmamış hesab seçiləndə **Sat** və **İcarə ver** mövcud orijinal formaları həmin hesabın ID-sinə tətbiq olunur. Digər hesabın üzərindən satış edilmir.
+- `versionCode=185`, `versionName=3.5.46-native-v185`, `applicationId=az.marakana.mobile`. Tam mənbə ZIP-dir, imzalı APK üçün əvvəlki GitHub Actions imzalama açarlarından istifadə edilməlidir.
+- v184 e-poçta bağlı hesabların önbellek/server yüklənməsi, v183 alt yazıların çıxarılması, v182 WhatsApp məxfi kodu, bütün əvvəlki əməliyyatlar saxlanılıb.
+
+---
+
 # Marakana Mobile v184 — E-poçta bağlı hesablar dərhal görünür
 
 - Hesablar bölməsində Online / Universal PS5 / Universal PS4 hesabına basanda eyni e-poçta aid **digər** variantlar əməliyyat popupunun başlığından dərhal sonra göstərilir.

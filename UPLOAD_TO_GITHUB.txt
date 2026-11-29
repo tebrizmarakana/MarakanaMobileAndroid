@@ -1,11 +1,11 @@
-Marakana Mobile v184 — Online hesabın Universal növləri və yığcam əməliyyat düymələri
+Marakana Mobile v185 — Online hesabın Universal növləri və yığcam əməliyyat düymələri
 
 1. Layihə ZIP-ni çıxarın, içindəki .github/, app/, build.gradle, settings.gradle və digər
    layihə fayllarını GitHub repository kökünə yerləşdirin (köhnə faylları əvəz edin).
-2. GitHub Actions → Build Marakana Mobile Native v184 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v184-permanent-update-apk
-   APK adı: MarakanaMobile-v184-release.apk
-   Android versionCode: 184, versionName: 3.5.45-native-v184.
+2. GitHub Actions → Build Marakana Mobile Native v185 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v185-permanent-update-apk
+   APK adı: MarakanaMobile-v185-release.apk
+   Android versionCode: 184, versionName: 3.5.46-native-v185.
 4. Eyni daimi keystore və MARAKANA_KEYSTORE_* GitHub secrets-ləri lazımdır.
    İmzasız və ya başqa sertifikatla build edilmiş APK əvvəlki quraşdırmanı yeniləyə bilməz.
 5. APK-ni WordPress Marakana Mobile Yeniləmələr plaginindən paylaşın.

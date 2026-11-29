@@ -17,8 +17,8 @@ android {
         applicationId 'az.marakana.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 184
-        versionName '3.5.45-native-v184'
+        versionCode 185
+        versionName '3.5.46-native-v185'
     }
 
     signingConfigs {
