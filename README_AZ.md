@@ -1,11 +1,23 @@
-# Marakana Mobile v183 — Online hesabın bağlı Universal versiyaları və yığcam düymələr
+# Marakana Mobile v184 — E-poçta bağlı hesablar dərhal görünür
+
+- Hesablar bölməsində Online / Universal PS5 / Universal PS4 hesabına basanda eyni e-poçta aid **digər** variantlar əməliyyat popupunun başlığından dərhal sonra göstərilir.
+- Hesablar siyahısı serverdən artıq yüklənibsə nəticə dərhal görünür; arxa planda `/overview?section=accounts` ilə yenilənir.
+- V183-dəki ayrıca `search=email` sorğusuna və yalnız Online seçimi şərtinə bağlı qalmır.
+- Satılıb, Satılmayıb və İcarə statusları gizlədilmir; klik edilmiş hesab eyni ID ilə ikinci dəfə göstərilmir.
+- Sat, İcarə ver və s. düymələr yığcam qalır.
+- WordPress Hesab Satışı pluginində dəyişiklik tələb olunmur.
+- `versionCode=184`, `versionName=3.5.45-native-v184`, `applicationId=az.marakana.mobile`. Tam mənbə ZIP-dir; imzalı APK GitHub Actions-da yığılır.
+
+---
+
+# Marakana Mobile v184 — Online hesabın bağlı Universal versiyaları və yığcam düymələr
 
 - Hesab Satışı → Hesablar: Online hesaba toxunanda açılan əməliyyat pəncərəsinin sonunda eyni e-poçta bağlı **Universal PS5 və Universal PS4** hesabları görünür.
 - Vəziyyətdən asılı deyil: Satılıb, Satılmayıb və İcarə qeydləri göstərilir; bir növ tapılmırsa həmin növ üçün qeyd olmadığını bildirir. Birdən çox eyni növ hesab varsa hər birinin statusu və ID-si göstərilir.
 - Məlumatlar e-poçt üzrə serverin `/overview?section=accounts&search=...` cavabından yenilənir; ayrı e-poçt qeydləri göstərilmir. Şəbəkə xətası ayrıca bildirilir.
 - Sat, İcarə ver, Düzənlə və digər əməliyyat düymələri ikinci izah sətri olmadan yığcam göstərilir. Pəncərə kiçik ekranlarda scroll olur.
 - Əvvəlki WhatsApp Məxfi kodu, hesab satışı, admin/filial bağlantıları saxlanılıb.
-- `versionCode=183`, `versionName=3.5.44-native-v183`, `applicationId=az.marakana.mobile`.
+- `versionCode=183`, `versionName=3.5.45-native-v184`, `applicationId=az.marakana.mobile`.
 - Hazır APK deyil; imzalı release APK əvvəlki keystore ilə GitHub Actions-dan hazırlanmalıdır.
 
 ---

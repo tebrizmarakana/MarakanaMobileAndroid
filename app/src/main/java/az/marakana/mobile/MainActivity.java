@@ -5489,6 +5489,9 @@ public class MainActivity extends Activity {
             } else {
                 JSONArray records = result.optJSONArray("records");
                 if (records == null) records = new JSONArray();
+                // v184: Hesablar siyahısı serverdən artıq tam gəlib. Eyni e-poçta
+                // bağlı növləri popupda ayrıca sorğunu gözləmədən göstər.
+                if ("accounts".equals(section)) accountSalesEmailAccounts = records;
                 if (isAccountSalesSortableSection(section)) {
                     records = sortAccountSalesRecordsForSection(records, section);
                 }
@@ -6252,6 +6255,27 @@ public class MainActivity extends Activity {
 
         TextView heading = text(title, 18, TEXT, true);
         box.addView(heading);
+
+        // v184: yalnız Online deyil, hər hansı hesabı açanda həmin e-poçta
+        // aid DİGƏR Online / Universal PS5 / Universal PS4 qeydlərini göstər.
+        // Əvvəlcə məzmunu yuxarıda göstəririk ki, uzun əməliyyat siyahısından
+        // sonra görünməz qalmasın.
+        final String linkedEmail = row.optString("email", "").trim();
+        final int selectedAccountId = row.optInt("id", 0);
+        final boolean showLinkedVersions = !linkedEmail.isEmpty()
+                && !normalizeAccountSalesCreateType(row.optString("account_type", "")).isEmpty();
+        LinearLayout linkedVersionsHost = null;
+        if (showLinkedVersions) {
+            spacer(box, 7);
+            box.addView(text("🔗 Bu e-poçta bağlı digər hesablar", 14, TEXT, true));
+            TextView emailLabel = text(linkedEmail, 12, MUTED, false);
+            emailLabel.setPadding(0, dp(2), 0, dp(5));
+            box.addView(emailLabel);
+            linkedVersionsHost = new LinearLayout(this);
+            linkedVersionsHost.setOrientation(LinearLayout.VERTICAL);
+            linkedVersionsHost.addView(text("Universal PS5 / PS4 yoxlanılır...", 12, MUTED, false));
+            box.addView(linkedVersionsHost);
+        }
         spacer(box, 8);
 
         final AlertDialog[] dialogRef = new AlertDialog[1];
@@ -6371,25 +6395,6 @@ public class MainActivity extends Activity {
             box.addView(demo);
         }
 
-        // v183: Online hesab açıldıqda bu e-mailə aid bütün Universal PS5 və PS4
-        // variantlarını statusundan (satılıb/satılmayıb/icarə) asılı olmadan göstər.
-        String linkedEmail = row.optString("email", "").trim();
-        boolean showLinkedVersions = "Online".equals(normalizeAccountSalesCreateType(row.optString("account_type", "")))
-                && !linkedEmail.isEmpty();
-        LinearLayout linkedVersionsHost = null;
-        if (showLinkedVersions) {
-            spacer(box, 8);
-            TextView linkedHeading = text("🔗 Bu e-poçta bağlı hesablar", 14, TEXT, true);
-            box.addView(linkedHeading);
-            TextView linkedEmailText = text(linkedEmail, 12, MUTED, false);
-            linkedEmailText.setPadding(0, dp(2), 0, dp(6));
-            box.addView(linkedEmailText);
-            linkedVersionsHost = new LinearLayout(this);
-            linkedVersionsHost.setOrientation(LinearLayout.VERTICAL);
-            linkedVersionsHost.addView(text("Universal PS5 / PS4 yoxlanılır...", 12, MUTED, false));
-            box.addView(linkedVersionsHost);
-        }
-
         TextView close = text("Bağla", 14, BLUE, true);
         close.setGravity(Gravity.CENTER);
         close.setPadding(0, dp(12), 0, dp(2));
@@ -6411,13 +6416,12 @@ public class MainActivity extends Activity {
         });
         dialog.show();
         if (showLinkedVersions && linkedVersionsHost != null) {
-            loadAccountSalesLinkedUniversalVersions(linkedEmail, linkedVersionsHost, dialog);
+            loadAccountSalesLinkedUniversalVersions(linkedEmail, selectedAccountId, linkedVersionsHost, dialog);
         }
     }
 
-    // v183: "Hesablar" overview-u bütün növlərin/satış statuslarının eyni
-    // e-mail üzrə yoxlanması üçün artıq yeni hesab yarat axınında da istifadə edilir.
-    // Burada isə yalnız Online hesabın e-mailinə bağlı Universal variantlar göstərilir.
+    // v184: server cavabındakı bütün stock_status-lar toxunulmadan qalır.
+    // Yalnız eyni e-poçt + uyğun növ əsas götürülür; seçilən ID təkrar göstərilmir.
     private JSONArray accountSalesLinkedUniversalRows(JSONArray records, String email, String type) {
         JSONArray matches = new JSONArray();
         String wantedEmail = email == null ? "" : email.trim();
@@ -6432,18 +6436,28 @@ public class MainActivity extends Activity {
         return matches;
     }
 
-    private void renderAccountSalesLinkedUniversalVersions(LinearLayout host, JSONArray records, String email) {
-        host.removeAllViews();
-        // PS5 və PS4 hər dəfə eyni ardıcıllıqda göstərilir; statusa görə filter YOXDUR.
-        for (String kind : new String[]{"Universal PS5", "Universal PS4"}) {
-            JSONArray matches = accountSalesLinkedUniversalRows(records, email, kind);
-            if (matches.length() == 0) {
-                host.addView(text("🕹️ " + kind + " — qeyd tapılmadı", 12, MUTED, false));
-                spacer(host, 5);
+    private int countAccountSalesOtherLinkedRows(JSONArray records, String email, int selectedId) {
+        int count = 0;
+        for (String kind : new String[]{"Online", "Universal PS5", "Universal PS4"}) {
+            JSONArray rows = accountSalesLinkedUniversalRows(records, email, kind);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && (selectedId <= 0 || row.optInt("id", 0) != selectedId)) count++;
             }
+        }
+        return count;
+    }
+
+    private void renderAccountSalesLinkedUniversalVersions(LinearLayout host, JSONArray records,
+            String email, int selectedId, boolean serverConfirmed) {
+        host.removeAllViews();
+        int rendered = 0;
+        for (String kind : new String[]{"Online", "Universal PS5", "Universal PS4"}) {
+            JSONArray matches = accountSalesLinkedUniversalRows(records, email, kind);
+            int typeRendered = 0;
             for (int i = 0; i < matches.length(); i++) {
                 JSONObject variant = matches.optJSONObject(i);
-                if (variant == null) continue;
+                if (variant == null || (selectedId > 0 && variant.optInt("id", 0) == selectedId)) continue;
                 LinearLayout line = new LinearLayout(this);
                 line.setOrientation(LinearLayout.VERTICAL);
                 line.setPadding(dp(10), dp(7), dp(10), dp(7));
@@ -6454,36 +6468,55 @@ public class MainActivity extends Activity {
                 String idText = variant.optInt("id", 0) > 0 ? "  •  ID: " + variant.optInt("id", 0) : "";
                 line.addView(text("Status: " + status + idText, 12, accountSalesStatusColor(status), true));
                 host.addView(line);
-                spacer(host, 5);
+                spacer(host, 4);
+                rendered++;
+                typeRendered++;
             }
+            if (typeRendered == 0 && !"Online".equals(kind)) {
+                host.addView(text("🕹️ " + kind + " — qeyd tapılmadı", 12, MUTED, false));
+                spacer(host, 4);
+            }
+        }
+        if (rendered == 0 && serverConfirmed) {
+            host.addView(text("Bu e-poçta bağlı başqa hesab tapılmadı.", 12, MUTED, false));
         }
     }
 
-    private void loadAccountSalesLinkedUniversalVersions(String email, LinearLayout host, AlertDialog dialog) {
+    private void loadAccountSalesLinkedUniversalVersions(String email, int selectedId,
+            LinearLayout host, AlertDialog dialog) {
+        // v184: Əsas Hesablar ekranının təzə GET /overview cavabı artıq yaddaşdadır;
+        // popupda nəticəni dərhal göstər, server yenilənməsini ayrıca et.
+        JSONArray cached = accountSalesEmailAccounts;
+        boolean hasCached = countAccountSalesOtherLinkedRows(cached, email, selectedId) > 0;
+        if (hasCached) renderAccountSalesLinkedUniversalVersions(host, cached, email, selectedId, false);
         io.execute(() -> {
             JSONArray records = null;
             String error = null;
             try {
-                // v141 ilə eyni server sorğusu: bütün növlər, o cümlədən
-                // Satılıb və Satılmayıb variantları bir yerdə qaytarılır.
+                // Dəqiq e-poçt üzrə xüsusi "search" filteri köhnə serverlərdə
+                // eyni-növlü bütün hesabları qaytarmaya bilər. Hesablar ekranı
+                // ilə eyni tam overview-dan lokal e-poçt filtiri tətbiq edilir.
                 JSONObject response = accountSalesRequest(getAccountSalesSite(),
-                        "/overview?section=accounts&search=" + urlEncode(email),
-                        "GET", null, loadAccountSalesApiKey());
+                        "/overview?section=accounts", "GET", null, loadAccountSalesApiKey());
                 records = response.optJSONArray("records");
-                if (records == null) error = "Bağlı hesabların siyahısı serverdən alınmadı.";
+                if (records == null) error = "Hesabların siyahısı serverdən alınmadı.";
             } catch (Exception ex) {
                 error = accountSalesErrorMessage(ex);
             }
             final JSONArray loaded = records;
             final String message = error;
             runOnUiThread(() -> {
-                // İstifadəçi pəncərəni bağlayıbsa köhnə cavabla UI-ni dəyişmə.
                 if (isFinishing() || isDestroyed() || dialog == null || !dialog.isShowing()) return;
-                host.removeAllViews();
-                if (message != null) {
-                    host.addView(text("Universal hesablar yüklənmədi: " + message, 12, Color.rgb(181, 55, 55), false));
+                if (message == null && loaded != null) {
+                    accountSalesEmailAccounts = loaded;
+                    renderAccountSalesLinkedUniversalVersions(host, loaded, email, selectedId, true);
+                } else if (!hasCached) {
+                    host.removeAllViews();
+                    host.addView(text("Bağlı hesablar yüklənmədi: " + message,
+                            12, Color.rgb(181, 55, 55), false));
                 } else {
-                    renderAccountSalesLinkedUniversalVersions(host, loaded, email);
+                    host.addView(text("Yenilənmə alınmadı; əvvəl yüklənmiş siyahı göstərilir.",
+                            11, MUTED, false));
                 }
             });
         });
