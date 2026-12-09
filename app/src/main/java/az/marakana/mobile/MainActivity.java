@@ -413,6 +413,7 @@ public class MainActivity extends Activity {
         super.onStart();
         activityVisible = true;
         APP_FOREGROUND = true;
+        scheduleTerminalRefresh(0L);
         if (kitchenAutoRefreshActive && kitchenRefreshRunnable != null) {
             kitchenRefreshHandler.removeCallbacks(kitchenRefreshRunnable);
             kitchenRefreshHandler.post(kitchenRefreshRunnable);
@@ -422,6 +423,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         activityVisible = false;
+        terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
         APP_FOREGROUND = false;
         if (kitchenRefreshRunnable != null) {
             kitchenRefreshHandler.removeCallbacks(kitchenRefreshRunnable);
@@ -657,6 +659,9 @@ public class MainActivity extends Activity {
     }
 
     private void clear() {
+        terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
+        terminalListHost = null;
+        terminalListStatus = null;
         stopKitchenAutoRefresh();
         activeOrderCartButton = null;
         activeOrderCartStation = "";
@@ -2988,6 +2993,7 @@ public class MainActivity extends Activity {
         clear();
         dashboardVisible = true;
         refreshMobilePermissionsAsync();
+        scheduleTerminalRefresh(0L);
         // Dashboard-un öz alt paneli var; v153 universal panel burada ikinci dəfə göstərilmir.
         persistentBottomNavigationHost.setVisibility(View.GONE);
 
@@ -3264,20 +3270,129 @@ public class MainActivity extends Activity {
         dashboardBranchesDialog.show();
     }
 
+    // v189: memory-only terminal snapshot, scoped to the authenticated session and branch.
+    // All snapshot/UI state is owned by the main thread; operations still use live endpoints.
+    private final Handler terminalRefreshHandler = new Handler(Looper.getMainLooper());
+    private String terminalCacheScope = "";
+    private String terminalRequestScope = "";
+    private JSONArray terminalSnapshot;
+    private long terminalSnapshotAt;
+    private long terminalLastAttempt;
+    private LinearLayout terminalListHost;
+    private TextView terminalListStatus;
+    private final Runnable terminalRefreshTask = this::refreshTerminalSnapshot;
+
+    private String terminalScope() {
+        if (!allowedMobileFeature("terminals") || !"hall".equals(role)) return "";
+        return serverBase + "\n" + isOnlineMode() + "\n" + prefs.getInt(KEY_REMOTE_BRANCH_ID, 0)
+                + "\n" + username + "\n" + sessionToken;
+    }
+
+    private void scheduleTerminalRefresh(long delay) {
+        terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
+        if (activityVisible && (dashboardVisible || terminalListHost != null))
+            terminalRefreshHandler.postDelayed(terminalRefreshTask, delay);
+    }
+
+    private void renderTerminalSnapshot(String message) {
+        if (terminalListHost == null || terminalListStatus == null) return;
+        String scope = terminalScope();
+        terminalListStatus.setText(message);
+        terminalListHost.removeAllViews();
+        if (scope.isEmpty() || !scope.equals(terminalCacheScope) || terminalSnapshot == null) return;
+        if (terminalSnapshot.length() == 0) {
+            terminalListHost.addView(empty("Terminal tapılmadı."));
+            return;
+        }
+        for (int i = 0; i < terminalSnapshot.length(); i++) {
+            JSONObject station = terminalSnapshot.optJSONObject(i);
+            if (station != null) terminalListHost.addView(stationCard(station));
+        }
+    }
+
+    private void refreshTerminalSnapshot() {
+        if (!activityVisible || (!dashboardVisible && terminalListHost == null)) return;
+        final String scope = terminalScope();
+        if (scope.isEmpty()) {
+            terminalSnapshot = null;
+            terminalCacheScope = "";
+            if (terminalListHost != null) renderTerminalSnapshot("Səlahiyyət və ya sessiya yoxdur.");
+            return;
+        }
+        if (!scope.equals(terminalCacheScope)) {
+            terminalSnapshot = null;
+            terminalSnapshotAt = 0L;
+            terminalLastAttempt = 0L;
+            terminalCacheScope = scope;
+        }
+        if (!terminalRequestScope.isEmpty()) { scheduleTerminalRefresh(1000L); return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (terminalLastAttempt > 0 && now - terminalLastAttempt < 1500L) {
+            scheduleTerminalRefresh(1500L);
+            return;
+        }
+        terminalLastAttempt = now;
+        terminalRequestScope = scope;
+        final String base = serverBase;
+        final String token = sessionToken;
+        final boolean remote = shouldUseRemoteRelay(base, "/api/mobile/terminals");
+        final int branch = prefs.getInt(KEY_REMOTE_BRANCH_ID, 0);
+        if (terminalListStatus != null) terminalListStatus.setText(terminalSnapshot == null
+                ? "Yüklənir…" : "Son məlumat • yenilənir…");
+        io.execute(() -> {
+            JSONArray result = null;
+            Exception error = null;
+            try {
+                JSONObject response = remote
+                        ? remoteMobileRequestForBranch(branch, "/api/mobile/terminals", "GET", null, token)
+                        : directHttpRequest(base, "/api/mobile/terminals", "GET", null, token, 7000, 25000);
+                result = response.optJSONArray("terminals");
+                if (result == null) throw new Exception("Terminal məlumatı alınmadı.");
+            } catch (Exception ex) { error = ex; }
+            final JSONArray rows = result;
+            final Exception failure = error;
+            runOnUiThread(() -> {
+                terminalRequestScope = "";
+                if (isFinishing() || isDestroyed()) return;
+                if (!scope.equals(terminalScope())) { scheduleTerminalRefresh(0L); return; }
+                if (failure == null) {
+                    terminalSnapshot = rows;
+                    terminalSnapshotAt = android.os.SystemClock.elapsedRealtime();
+                    renderTerminalSnapshot("Son yenilənmə: indi");
+                } else {
+                    String reason = String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT);
+                    if (reason.contains("401") || reason.contains("403") || reason.contains("sessiya")
+                            || reason.contains("səlahiyyət")) {
+                        terminalSnapshot = null;
+                        renderTerminalSnapshot("Sessiya və ya icazə yoxlanmalıdır.");
+                        if (terminalListHost != null) handleApiError(failure);
+                        return;
+                    }
+                    renderTerminalSnapshot(terminalSnapshot == null ? "Bağlantı xətası • yenidən yoxlanılır…"
+                            : "Bağlantı xətası • köhnə məlumat göstərilir");
+                }
+                scheduleTerminalRefresh(failure == null ? (dashboardVisible ? 20000L : 10000L) : 20000L);
+            });
+        });
+    }
+
     private void showTerminals() {
         if (!requireMobileFeature("terminals")) return;
         ScrollView sv = screenWithBody("Terminallar", false, null, this::showTerminals);
         LinearLayout body = scrollBody(sv);
-        TextView status = text("Yüklənir…", 14, MUTED, false);
-        body.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        loadJson("/api/mobile/terminals", result -> {
-            status.setVisibility(View.GONE);
-            JSONArray arr = result.optJSONArray("terminals");
-            if (arr == null || arr.length() == 0) { body.addView(empty("Terminal tapılmadı.")); return; }
-            for (int i=0; i<arr.length(); i++) {
-                JSONObject station = arr.optJSONObject(i); if (station != null) body.addView(stationCard(station));
-            }
-        });
+        terminalListStatus = text("Yüklənir…", 13, MUTED, false);
+        body.addView(terminalListStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        terminalListHost = new LinearLayout(this);
+        terminalListHost.setOrientation(LinearLayout.VERTICAL);
+        body.addView(terminalListHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String scope = terminalScope();
+        if (!scope.isEmpty() && scope.equals(terminalCacheScope) && terminalSnapshot != null) {
+            long age = Math.max(0L, (android.os.SystemClock.elapsedRealtime() - terminalSnapshotAt) / 1000L);
+            renderTerminalSnapshot("Son məlumat: " + age + " san. əvvəl • yenilənir…");
+        } else {
+            renderTerminalSnapshot("Yüklənir…");
+        }
+        scheduleTerminalRefresh(0L);
     }
 
     private View stationCard(JSONObject s) {
@@ -3316,7 +3431,11 @@ public class MainActivity extends Activity {
 
         c.addView(top);
         c.setClickable(true);
-        c.setOnClickListener(v -> showStation(name));
+        final String cardScope = terminalScope();
+        c.setOnClickListener(v -> {
+            if (!cardScope.isEmpty() && cardScope.equals(terminalScope())) showStation(name);
+            else toast("Sessiya dəyişib. Terminalları yenidən açın.");
+        });
         return c;
     }
 
@@ -10304,6 +10423,11 @@ public class MainActivity extends Activity {
     private void updateKitchen(int ticketId,String status,String refreshCategory){JSONObject p=new JSONObject();try{p.put("ticket_id",ticketId);p.put("status",status);if("ready".equals(status))p.put("active_only",true);}catch(Exception ignored){}postJson("/api/mobile/kitchen/ticket/update",p,r->showKitchen(refreshCategory));}
 
     private void logout() {
+        terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
+        terminalSnapshot = null;
+        terminalCacheScope = "";
+        terminalListHost = null;
+        terminalListStatus = null;
         dashboardVisible = false;
         stopKitchenAutoRefresh();
         stopKitchenBackgroundService(true);
