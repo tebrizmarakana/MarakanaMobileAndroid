@@ -4023,6 +4023,7 @@ public class MainActivity extends Activity {
         if (!console.isEmpty()) c.addView(text("🎮 " + console, 13, TEXT, true));
         c.addView(text("Başlama: " + rentalDateTime(row.optString("start_at", "")), 12, MUTED, false));
         c.addView(text("Qaytarılma: " + rentalDateTime(row.optString("returned_at", "")), 12, MUTED, false));
+        c.addView(text("Filial: " + rentalHistoryBranch(row), 12, MUTED, false));
         c.addView(text("İcarə: " + money(row.optDouble("rental_price", 0)) + "  •  Ödənib: " + money(row.optDouble("paid_amount", 0)), 13, TEXT, true));
         c.setClickable(true);
         c.setOnClickListener(v -> showRentalHistoryDetails(row));
@@ -4385,6 +4386,7 @@ public class MainActivity extends Activity {
 
     private final Map<String, String> rentalReturnPendingOperationIds = new HashMap<>();
     private final Set<String> rentalReturnsInFlight = new HashSet<>();
+    private final Map<String, String> rentalReturnPendingReceiverNames = new HashMap<>();
 
     private void confirmRentalReturn(JSONObject row) {
         if (!requireMobileFeature("rental")) return;
@@ -4405,14 +4407,100 @@ public class MainActivity extends Activity {
                 .setTitle("İcarə Paneli • Təhvil al")
                 .setMessage(message)
                 .setNegativeButton("Xeyr", null)
-                .setPositiveButton("Təhvil al", (d, w) -> returnActiveRental(row))
+                .setPositiveButton("Təhvil al", (d, w) -> askRentalReceiverName(row))
                 .show();
     }
 
-    private void returnActiveRental(JSONObject row) {
+    // v187: a clear, responsive receiver dialog with live Azerbaijani uppercase.
+    private void askRentalReceiverName(JSONObject row) {
         if (!isRentalReturnCandidate(row)) return;
         String rentalUuid = row.optString("rental_uuid", "").trim();
+        if (rentalReturnsInFlight.contains(rentalUuid)) return;
+        final Locale azLocale = new Locale("az", "AZ");
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(22), dp(20), dp(22), dp(10));
+
+        TextView header = new TextView(this);
+        header.setText("TƏHVİL ALANIN ADI");
+        header.setTextSize(20);
+        header.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.setTextColor(TEXT);
+        header.setSingleLine(false);
+        header.setMaxLines(3);
+        content.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("İcarəni qəbul edən şəxsin adı tarixçədə saxlanılacaq.");
+        subtitle.setTextSize(13);
+        subtitle.setTextColor(Color.rgb(98, 112, 131));
+        subtitle.setPadding(0, dp(8), 0, dp(18));
+        content.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView fieldLabel = new TextView(this);
+        fieldLabel.setText("Ad və soyad *");
+        fieldLabel.setTextSize(14);
+        fieldLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        fieldLabel.setTextColor(TEXT);
+        fieldLabel.setPadding(0, 0, 0, dp(9));
+        content.addView(fieldLabel, new LinearLayout.LayoutParams(-1, -2));
+
+        EditText nameEdit = input("Məsələn: ƏLİ MİRZƏYEV");
+        nameEdit.setSingleLine(true);
+        nameEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        nameEdit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        content.addView(nameEdit, new LinearLayout.LayoutParams(-1, dp(54)));
+
+        final boolean[] changingCase = {false};
+        nameEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable value) {
+                if (changingCase[0]) return;
+                String typed = value.toString();
+                String uppercase = typed.toUpperCase(azLocale);
+                if (typed.equals(uppercase)) return;
+                int pos = Math.max(0, nameEdit.getSelectionStart());
+                int uppercasePos = typed.substring(0, Math.min(pos, typed.length())).toUpperCase(azLocale).length();
+                changingCase[0] = true;
+                try {
+                    nameEdit.setText(uppercase);
+                    nameEdit.setSelection(Math.min(uppercasePos, nameEdit.length()));
+                } finally {
+                    changingCase[0] = false;
+                }
+            }
+        });
+        String pending = rentalReturnPendingReceiverNames.get(rentalUuid);
+        if (pending != null) nameEdit.setText(pending.toUpperCase(azLocale));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(content)
+                .setNegativeButton("Ləğv et", null)
+                .setPositiveButton("Təhvil al", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = nameEdit.getText().toString().toUpperCase(azLocale).trim().replaceAll("\\s+", " ");
+            if (name.isEmpty()) {
+                nameEdit.setError("Təhvil alanın adı boş ola bilməz.");
+                return;
+            }
+            if (pending != null && !pending.toUpperCase(azLocale).equals(name)) {
+                nameEdit.setError("Öncəki sorğu qeyri-müəyyəndir. Yenidən eyni adı istifadə edin.");
+                return;
+            }
+            dialog.dismiss();
+            returnActiveRental(row, name);
+        }));
+        dialog.show();
+    }
+
+    private void returnActiveRental(JSONObject row, String receivedByName) {
+        if (!isRentalReturnCandidate(row) || receivedByName == null || receivedByName.trim().isEmpty()) return;
+        String rentalUuid = row.optString("rental_uuid", "").trim();
         if (!rentalReturnsInFlight.add(rentalUuid)) return;
+        rentalReturnPendingReceiverNames.put(rentalUuid, receivedByName);
         String operationId = rentalReturnPendingOperationIds.get(rentalUuid);
         if (operationId == null || operationId.isEmpty()) {
             operationId = "mobile-rental-return-" + java.util.UUID.randomUUID();
@@ -4421,6 +4509,7 @@ public class MainActivity extends Activity {
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "rental_return");
+            payload.put("received_by_name", receivedByName);
             payload.put("operation_id", operationId);
             payload.put("rental_uuid", rentalUuid);
         } catch (Exception ex) {
@@ -4439,6 +4528,7 @@ public class MainActivity extends Activity {
                 return;
             }
             rentalReturnPendingOperationIds.remove(rentalUuid);
+            rentalReturnPendingReceiverNames.remove(rentalUuid);
             toast(result.optString("message", "İcarə təhvil alındı və Tarixçəyə keçirildi."));
             showRental("active");
         }, ex -> {
@@ -4638,6 +4728,12 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(title).setView(image).setPositiveButton("Bağla", null).show();
     }
 
+    private String rentalHistoryBranch(JSONObject row) {
+        String name = row.optString("branch_name", "").trim();
+        if (name.isEmpty()) name = row.optString("branch_id", "").trim();
+        return name.isEmpty() ? "—" : name;
+    }
+
     private void showRentalHistoryDetails(JSONObject row) {
         StringBuilder msg = new StringBuilder();
         msg.append("Status: ").append(rentalStatusLabel(row.optString("status", ""))).append("\n");
@@ -4646,6 +4742,7 @@ public class MainActivity extends Activity {
         msg.append("Başlama: ").append(rentalDateTime(row.optString("start_at", ""))).append("\n");
         msg.append("Təhvil vaxtı: ").append(rentalDateTime(row.optString("due_at", ""))).append("\n");
         msg.append("Qaytarılma: ").append(rentalDateTime(row.optString("returned_at", ""))).append("\n");
+        msg.append("Filial: ").append(rentalHistoryBranch(row)).append("\n");
         msg.append("İcarə: ").append(money(row.optDouble("rental_price", 0))).append("\n");
         msg.append("Ödənib: ").append(money(row.optDouble("paid_amount", 0))).append("\n");
         msg.append("Qalıq: ").append(money(row.optDouble("outstanding_amount", 0)));

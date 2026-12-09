@@ -1,3 +1,7 @@
+# Marakana Mobile v188 — İcarə təhvil alanın adı
+
+PC v1711 və WordPress İcarə V2 v0.17.20 ilə uyğunluq: Aktiv icarə Təhvil al zamanı adı boş buraxmaq olmaz, serverdə saxlanılır. Əvvəlki v185 funksiyaları saxlanılıb.
+
 # Marakana Mobile v185 — 2 sütun düymələr və bağlı hesabdan satış/icarə
 
 - Hesablar bölməsində hesaba klik zamanı əməliyyat düymələri **bir sətirdə iki ədəd** göstərilir; düymələr yığcamdır, yalnız ikon və əsas ad görünür. Ekran oxuyucusu üçün izah `contentDescription`-da qalır.
