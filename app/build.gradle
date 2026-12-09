@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'com.google.gms.google-services'
 }
 
 def releaseKeystorePath = System.getenv("MARAKANA_KEYSTORE_PATH")
@@ -17,8 +18,8 @@ android {
         applicationId 'az.marakana.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 189
-        versionName '3.5.50-native-v189'
+        versionCode 190
+        versionName '3.5.51-native-v190'
     }
 
     signingConfigs {
@@ -52,6 +53,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     // Fully embedded QR camera, bundled/offline recognition model (no external app).
     implementation 'androidx.activity:activity:1.10.1'

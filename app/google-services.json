@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "89306413250",
+    "project_id": "marakana-mobile",
+    "storage_bucket": "marakana-mobile.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:89306413250:android:f609fb823b29181ef6635b",
+        "android_client_info": {
+          "package_name": "az.marakana.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB7S5m0gjzgLoFveppv6lY5gYwrCcTPjpE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

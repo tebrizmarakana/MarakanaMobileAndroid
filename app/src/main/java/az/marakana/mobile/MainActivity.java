@@ -398,6 +398,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (prefs != null && sessionToken != null && !sessionToken.isEmpty()) syncMarakanaPush();
         if (mobileUpdateManager != null) mobileUpdateManager.onHostResume();
         // Eyni activity launcher-dən yenidən açıldıqda (singleTask) köhnə manifestlə
         // sonsuza qədər qalmasın, lakin tez-tez tab dəyişmək serveri yükləməsin.
@@ -1100,6 +1101,7 @@ public class MainActivity extends Activity {
     }
 
     private void activateLocalConnection(String base) {
+        MarakanaPush.disable(this);
         connectionMode = CONNECTION_MODE_LOCAL;
         serverBase = normalizeServerBase(base);
         prefs.edit()
@@ -1110,6 +1112,7 @@ public class MainActivity extends Activity {
     }
 
     private void activateOnlineConnection(String token, int branchId, String branchName) {
+        if (!token.equals(loadRemoteTokenSecurely())) MarakanaPush.disable(this);
         saveRemoteTokenSecurely(token);
         connectionMode = CONNECTION_MODE_ONLINE;
         serverBase = REMOTE_GATEWAY_BASE;
@@ -1644,6 +1647,7 @@ public class MainActivity extends Activity {
                     if (!requestToken.equals(sessionToken)) return;
                     if (!fresh.toString().equals(mobileFeatures.toString())) {
                         acceptMobileFeatures(fresh);
+                        syncMarakanaPush();
                         if (dashboardVisible) showDashboard();
                     }
                 });
@@ -1723,6 +1727,7 @@ public class MainActivity extends Activity {
                 adminDebtOnly = "admin".equals(role) && debtOnly;
                 prefs.edit().putString(KEY_ROLE, role).putBoolean(KEY_ADMIN_DEBT_ONLY, adminDebtOnly).apply();
                 acceptMobileFeatures(result.optJSONObject("features"));
+                runOnUiThread(this::syncMarakanaPush);
                 if (!oldToken.isEmpty() && !oldToken.equals(newToken)) {
                     if (isOnlineMode()) {
                         final String tokenToLogout = oldToken;
@@ -2838,6 +2843,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLogin() {
+        MarakanaPush.disable(this);
         sessionToken = "";
         sessionPassword = "";
         canHall = false;
@@ -2984,6 +2990,25 @@ public class MainActivity extends Activity {
 
     // v154: Yeganə əsas naviqasiya rol əsaslı ikonlu dashboard və alt Əsas düyməsidir.
     // İstifadəçi adı heç vaxt hard-code edilmir, /api/mobile/login cavabında username istifadə olunur.
+    private void syncMarakanaPush() {
+        if (prefs == null || sessionToken == null || sessionToken.trim().isEmpty()) return;
+        String master = loadRemoteTokenSecurely();
+        boolean debt = allowedMobileFeature("debt");
+        boolean rental = allowedMobileFeature("rental");
+        boolean approval = canUseCentralAdminApproval();
+        if (!isOnlineMode() || !master.startsWith("MFM-") || !"admin".equals(role)
+                || !(debt || rental || approval)) {
+            MarakanaPush.disable(this); return;
+        }
+        MarakanaPush.enable(this, debt, rental, approval);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("push_permission_asked_v190", false)) {
+            prefs.edit().putBoolean("push_permission_asked_v190", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 190);
+        }
+    }
+
     private void showDashboard() {
         if (sessionToken == null || sessionToken.trim().isEmpty()) {
             showLogin();
@@ -2992,6 +3017,7 @@ public class MainActivity extends Activity {
         currentBackAction = null;
         clear();
         dashboardVisible = true;
+        syncMarakanaPush();
         refreshMobilePermissionsAsync();
         scheduleTerminalRefresh(0L);
         // Dashboard-un öz alt paneli var; v153 universal panel burada ikinci dəfə göstərilmir.
@@ -3223,6 +3249,21 @@ public class MainActivity extends Activity {
             lp.bottomMargin = dp(8);
             profileBody.addView(branches, lp);
             branches.setOnClickListener(v -> { dialog.dismiss(); showDashboardBranches(); });
+        }
+        if (isOnlineMasterApprovalMode() && "admin".equals(role)) {
+            TextView pushStatus = text("Bildirişlər: " + prefs.getString("push_registration_status", "Qeydiyyat yoxlanılır")
+                    + (MarakanaPush.mayNotify(this) ? "" : " • Android icazəsi bağlıdır"), 12, MUTED, false);
+            profileBody.addView(pushStatus);
+            Button pushSettings = button("🔔 Bildiriş ayarları", CARD, TEXT);
+            LinearLayout.LayoutParams pushLp = new LinearLayout.LayoutParams(-1, dp(50));
+            pushLp.bottomMargin = dp(8);
+            profileBody.addView(pushSettings, pushLp);
+            pushSettings.setOnClickListener(v -> {
+                syncMarakanaPush();
+                Intent settings = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+                try { startActivity(settings); } catch (Exception ignored) {}
+            });
         }
         Button updates = button("⬇ Yeniləməni yoxla", CARD, TEXT);
         LinearLayout.LayoutParams updatesLayout = new LinearLayout.LayoutParams(
@@ -10423,6 +10464,7 @@ public class MainActivity extends Activity {
     private void updateKitchen(int ticketId,String status,String refreshCategory){JSONObject p=new JSONObject();try{p.put("ticket_id",ticketId);p.put("status",status);if("ready".equals(status))p.put("active_only",true);}catch(Exception ignored){}postJson("/api/mobile/kitchen/ticket/update",p,r->showKitchen(refreshCategory));}
 
     private void logout() {
+        MarakanaPush.disable(this);
         terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
         terminalSnapshot = null;
         terminalCacheScope = "";

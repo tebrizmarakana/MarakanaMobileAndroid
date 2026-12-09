@@ -30,6 +30,11 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging"
             android:stopWithTask="false" />
+        <service android:name=".MarakanaPushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <activity android:name=".PushApprovalActivity" android:exported="false"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Light.Dialog.Alert" />
         <receiver
             android:name=".KitchenBootReceiver"
             android:enabled="true"
