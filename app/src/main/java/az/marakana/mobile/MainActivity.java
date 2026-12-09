@@ -399,6 +399,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (prefs != null && sessionToken != null && !sessionToken.isEmpty()) syncMarakanaPush();
+        scheduleNotificationBadge();
         if (mobileUpdateManager != null) mobileUpdateManager.onHostResume();
         // Eyni activity launcher-dən yenidən açıldıqda (singleTask) köhnə manifestlə
         // sonsuza qədər qalmasın, lakin tez-tez tab dəyişmək serveri yükləməsin.
@@ -413,6 +414,8 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         activityVisible = true;
+        if(prefs!=null)prefs.registerOnSharedPreferenceChangeListener(inboxChangeListener);
+        scheduleNotificationBadge();
         APP_FOREGROUND = true;
         scheduleTerminalRefresh(0L);
         if (kitchenAutoRefreshActive && kitchenRefreshRunnable != null) {
@@ -424,6 +427,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         activityVisible = false;
+        notificationBadgeHandler.removeCallbacks(notificationBadgeTask);
+        if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(inboxChangeListener);
         terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
         APP_FOREGROUND = false;
         if (kitchenRefreshRunnable != null) {
@@ -660,6 +665,8 @@ public class MainActivity extends Activity {
     }
 
     private void clear() {
+        notificationBadgeHandler.removeCallbacks(notificationBadgeTask);
+        notificationBadge=null;
         terminalRefreshHandler.removeCallbacks(terminalRefreshTask);
         terminalListHost = null;
         terminalListStatus = null;
@@ -3012,6 +3019,43 @@ public class MainActivity extends Activity {
         }
     }
 
+    private TextView notificationBadge;
+    private boolean notificationCountBusy;
+    private final Handler notificationBadgeHandler = new Handler(Looper.getMainLooper());
+    private final Runnable notificationBadgeTask = new Runnable() {
+        public void run() {
+            if (!activityVisible || !dashboardVisible || notificationBadge == null) return;
+            refreshNotificationBadge();
+            notificationBadgeHandler.postDelayed(this, 15000L);
+        }
+    };
+    private void scheduleNotificationBadge() {
+        notificationBadgeHandler.removeCallbacks(notificationBadgeTask);
+        if (activityVisible && dashboardVisible && notificationBadge != null) notificationBadgeHandler.post(notificationBadgeTask);
+    }
+    private void refreshNotificationBadge() {
+        if (notificationCountBusy || !MarakanaInbox.authorized(this)) return;
+        final String scope=MarakanaPush.hash(MarakanaPush.master(this));
+        notificationCountBusy=true;
+        MarakanaInbox.IO.execute(() -> {
+            int count=-1;
+            try { count=MarakanaInbox.request(this,"count",null).optInt("unread",0); } catch(Exception ignored) {}
+            final int value=count;
+            runOnUiThread(() -> {
+                notificationCountBusy=false;
+                if (!dashboardVisible || notificationBadge==null || !MarakanaInbox.authorized(this) || !scope.equals(MarakanaPush.hash(MarakanaPush.master(this)))) return;
+                if(value>=0) {
+                    notificationBadge.setText(value>99?"99+":String.valueOf(value));
+                    notificationBadge.setVisibility(value>0?View.VISIBLE:View.GONE);
+                    ((View)notificationBadge.getParent()).setContentDescription("Bildirişlər, oxunmamış: "+value);
+                }
+            });
+        });
+    }
+    private final SharedPreferences.OnSharedPreferenceChangeListener inboxChangeListener = (p,key) -> {
+        if ("push_inbox_changed".equals(key)) runOnUiThread(this::scheduleNotificationBadge);
+    };
+
     private void showDashboard() {
         if (sessionToken == null || sessionToken.trim().isEmpty()) {
             showLogin();
@@ -3071,6 +3115,27 @@ public class MainActivity extends Activity {
         activeName.setEllipsize(TextUtils.TruncateAt.END);
         names.addView(activeName);
 
+        if (MarakanaInbox.authorized(this)) {
+            FrameLayout bellBox = new FrameLayout(this);
+            ImageView bell = new ImageView(this);
+            bell.setImageResource(R.drawable.ic_push_bell);
+            bell.setColorFilter(TEXT);
+            FrameLayout.LayoutParams bellLp=new FrameLayout.LayoutParams(dp(25),dp(25),Gravity.CENTER);
+            bellBox.addView(bell,bellLp);
+            notificationBadge=text("",10,Color.WHITE,true);
+            notificationBadge.setGravity(Gravity.CENTER);
+            notificationBadge.setMinWidth(dp(19));
+            notificationBadge.setPadding(dp(3),0,dp(3),0);
+            notificationBadge.setBackground(bg(Color.rgb(220,38,38),12,Color.TRANSPARENT));
+            notificationBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams badgeLp=new FrameLayout.LayoutParams(-2,dp(19),Gravity.TOP|Gravity.RIGHT);
+            badgeLp.topMargin=dp(1);badgeLp.rightMargin=dp(1);
+            bellBox.addView(notificationBadge,badgeLp);
+            bellBox.setContentDescription("Bildirişlər");
+            bellBox.setOnClickListener(v -> startActivity(new Intent(this,PushInboxActivity.class)));
+            profile.addView(bellBox,new LinearLayout.LayoutParams(dp(46),dp(50)));
+            scheduleNotificationBadge();
+        }
         TextView profileControl = text("⚙", 25, TEXT, true);
         profileControl.setGravity(Gravity.CENTER);
         profileControl.setContentDescription("Profil və çıxış");
