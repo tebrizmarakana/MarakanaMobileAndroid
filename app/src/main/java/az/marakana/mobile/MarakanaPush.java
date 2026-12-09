@@ -6,6 +6,9 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Base64;
 import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.FirebaseApp;
+import android.os.Handler;
+import android.os.Looper;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
@@ -25,6 +28,38 @@ final class MarakanaPush {
     static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static volatile String lastRegistration="";
     private static volatile long lastRegistrationAt=0;
+    private static volatile long lastTokenRequestAt=0;
+    private static volatile int retryCount=0;
+    private static final Handler RETRY=new Handler(Looper.getMainLooper());
+    private static boolean enabledForAny(Context c){return allowed(c,"debt")||allowed(c,"rental")||allowed(c,"approval");}
+    static void status(Context c,String text){prefs(c).edit().putString("push_registration_status",text).apply();}
+    private static String firebaseError(Exception e){
+        String m=e==null?"":String.valueOf(e.getMessage());
+        for(String code:new String[]{"SERVICE_NOT_AVAILABLE","AUTHENTICATION_FAILED","FIS_AUTH_ERROR","API_KEY_SERVICE_BLOCKED","TOO_MANY_REGISTRATIONS","INTERNAL_SERVER_ERROR","INVALID_ARGUMENT","API_KEY_INVALID"})if(m.contains(code))return code;
+        return e==null?"naməlum xəta":e.getClass().getSimpleName();
+    }
+    private static void retry(Context c){
+        if(!enabledForAny(c)||retryCount>=2)return;
+        int n=++retryCount;
+        RETRY.postDelayed(()->{if(enabledForAny(c))requestToken(c,false);},n*15000L);
+    }
+    static void refresh(Context c){retryCount=0;requestToken(c.getApplicationContext(),true);}
+    private static synchronized void requestToken(Context app,boolean force){
+        if(!enabledForAny(app))return;
+        long now=System.currentTimeMillis();
+        if(!force && now-lastTokenRequestAt<10000)return;
+        lastTokenRequestAt=now;
+        if(force){lastRegistration="";lastRegistrationAt=0;}
+        final String scope=prefs(app).getString("push_scope","");
+        try {
+            FirebaseApp fb=FirebaseApp.getInstance();
+            if(!"marakana-mobile".equals(fb.getOptions().getProjectId())){status(app,"Firebase layihəsi uyğun deyil");return;}
+            if(!"Aktiv".equals(prefs(app).getString("push_registration_status",""))||force)status(app,"Firebase tokeni alınır…");
+            FirebaseMessaging.getInstance().getToken()
+                .addOnSuccessListener(t->{if(enabledForAny(app)&&scope.equals(prefs(app).getString("push_scope",""))){if(t==null||t.isEmpty()){status(app,"Firebase boş token qaytardı");retry(app);}else register(app,t);}})
+                .addOnFailureListener(e->{if(enabledForAny(app)&&scope.equals(prefs(app).getString("push_scope",""))){status(app,"Firebase: "+firebaseError(e));retry(app);}});
+        }catch(Exception e){status(app,"Firebase başlanmadı: "+firebaseError(e));retry(app);}
+    }
     static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static String master(Context c){
         try {
@@ -51,7 +86,7 @@ final class MarakanaPush {
         prefs(app).edit().putBoolean("push_enabled",true).putString("push_scope",hash(token))
                 .putBoolean("push_debt",debt).putBoolean("push_rental",rental).putBoolean("push_approval",approval).apply();
         channels(app);
-        try {FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t->register(app,t));}catch(Exception ignored){}
+        requestToken(app,false);
     }
     static void register(Context c,String fcm){
         Context app=c.getApplicationContext(); IO.execute(()->{
@@ -59,16 +94,18 @@ final class MarakanaPush {
                 boolean debt=allowed(app,"debt"),rental=allowed(app,"rental"),approval=allowed(app,"approval");
                 if(!(debt||rental||approval) || fcm==null || fcm.isEmpty())return;
                 String master=master(app);String key=hash(master+fcm+debt+rental+approval);
-                if(key.equals(lastRegistration)&&System.currentTimeMillis()-lastRegistrationAt<300000)return;
+                if(key.equals(lastRegistration)&&System.currentTimeMillis()-lastRegistrationAt<60000)return;
+                status(app,"Firebase tokeni hazırdır • Server qeydiyyatı…");
                 JSONObject p=new JSONObject().put("device_id",device(app)).put("fcm_token",fcm)
                         .put("debt",debt).put("rental",rental).put("approval",approval);
                 call(API+"/register",p,master);lastRegistration=key;lastRegistrationAt=System.currentTimeMillis();
-                prefs(app).edit().putString("push_registration_status","Aktiv").apply();
-            }catch(Exception e){prefs(app).edit().putString("push_registration_status","Server qeydiyyatı alınmadı").apply();}
+                if(enabledForAny(app)&&master.equals(master(app))){retryCount=0;status(app,"Aktiv");}
+            }catch(Exception e){if(enabledForAny(app)){String m=String.valueOf(e.getMessage());String detail=m.matches("HTTP [0-9]{3}")?m:e.getClass().getSimpleName();status(app,"Server qeydiyyatı: "+detail);retry(app);}}
         });
     }
     static void disable(Context c){
         Context app=c.getApplicationContext();SharedPreferences p=prefs(app);boolean was=p.getBoolean("push_enabled",false);String token=master(app);
+        lastTokenRequestAt=0; retryCount=0; RETRY.removeCallbacksAndMessages(null);
         p.edit().putBoolean("push_enabled",false).remove("push_scope").remove("push_debt").remove("push_rental").remove("push_approval").remove("push_registration_status").apply();
         NotificationManager nm=app.getSystemService(NotificationManager.class);
         if(nm!=null)for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications())if("marakana_push".equals(n.getTag()))nm.cancel(n.getTag(),n.getId());

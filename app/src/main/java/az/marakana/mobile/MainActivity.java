@@ -2996,9 +2996,12 @@ public class MainActivity extends Activity {
         boolean debt = allowedMobileFeature("debt");
         boolean rental = allowedMobileFeature("rental");
         boolean approval = canUseCentralAdminApproval();
-        if (!isOnlineMode() || !master.startsWith("MFM-") || !"admin".equals(role)
-                || !(debt || rental || approval)) {
-            MarakanaPush.disable(this); return;
+        String blocked = !isOnlineMode() ? "Online rejim tələb olunur"
+                : !master.startsWith("MFM-") ? "Master Token tələb olunur"
+                : !"admin".equals(role) ? "Admin rolu tələb olunur"
+                : !(debt || rental || approval) ? "Serverdən bildiriş səlahiyyəti alınmayıb" : "";
+        if (!blocked.isEmpty()) {
+            MarakanaPush.disable(this); MarakanaPush.status(this, blocked); return;
         }
         MarakanaPush.enable(this, debt, rental, approval);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -3250,10 +3253,24 @@ public class MainActivity extends Activity {
             profileBody.addView(branches, lp);
             branches.setOnClickListener(v -> { dialog.dismiss(); showDashboardBranches(); });
         }
-        if (isOnlineMasterApprovalMode() && "admin".equals(role)) {
+        {
             TextView pushStatus = text("Bildirişlər: " + prefs.getString("push_registration_status", "Qeydiyyat yoxlanılır")
                     + (MarakanaPush.mayNotify(this) ? "" : " • Android icazəsi bağlıdır"), 12, MUTED, false);
             profileBody.addView(pushStatus);
+            Handler pushStatusHandler = new Handler(Looper.getMainLooper());
+            Runnable refreshStatus = new Runnable(){public void run(){
+                if(!dialog.isShowing())return;
+                pushStatus.setText("Bildirişlər: " + prefs.getString("push_registration_status", "Qeydiyyat yoxlanılır")
+                    + (MarakanaPush.mayNotify(MainActivity.this) ? "" : " • Android icazəsi bağlıdır"));
+                pushStatusHandler.postDelayed(this, 700);
+            }};
+            dialog.setOnShowListener(d -> pushStatusHandler.post(refreshStatus));
+            dialog.setOnDismissListener(d -> pushStatusHandler.removeCallbacks(refreshStatus));
+            Button pushRetry = button("Bildiriş qeydiyyatını yoxla", CARD, TEXT);
+            LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(-1, dp(50));
+            retryLp.bottomMargin = dp(8);
+            profileBody.addView(pushRetry, retryLp);
+            pushRetry.setOnClickListener(v -> {syncMarakanaPush(); MarakanaPush.refresh(this);});
             Button pushSettings = button("🔔 Bildiriş ayarları", CARD, TEXT);
             LinearLayout.LayoutParams pushLp = new LinearLayout.LayoutParams(-1, dp(50));
             pushLp.bottomMargin = dp(8);
