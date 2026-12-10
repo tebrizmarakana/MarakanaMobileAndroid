@@ -10012,7 +10012,44 @@ public class MainActivity extends Activity {
     private void addDialogField(LinearLayout box, EditText e) { LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(54));p.setMargins(0,dp(8),0,0);e.setLayoutParams(p);box.addView(e); }
 
     private void showDebtHistory(JSONObject record) {
-        ScrollView sv=screenWithBody("Tarixçə",true,()->showDebt(record.optString("category","İşçi"))); LinearLayout body=scrollBody(sv); LinearLayout head=card();head.addView(text(record.optString("full_name",""),19,TEXT,true));head.addView(text("Cari borc: "+money(record.optDouble("total_debt",0)),15,GREEN,true),new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(38)));body.addView(head); JSONArray h=record.optJSONArray("history"); if(h==null||h.length()==0){body.addView(empty("Tarixçə yoxdur."));return;} for(int i=0;i<h.length();i++){JSONObject x=h.optJSONObject(i);if(x==null)continue;LinearLayout c=card();c.addView(text(x.optString("action","Əməliyyat")+"  •  "+money(x.optDouble("amount",0)),15,TEXT,true));c.addView(text(x.optString("timestamp","")+"  •  Qalıq: "+money(x.optDouble("balance_after",0)),12,MUTED,true),new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(34)));if(!x.optString("note","").isEmpty())c.addView(text(x.optString("note",""),13,MUTED,false));body.addView(c);} }
+        ScrollView sv = screenWithBody("Borc tarixçəsi", true,
+                () -> showDebt(record.optString("category", "İşçi")));
+        LinearLayout body = scrollBody(sv);
+        LinearLayout head = card();
+        head.addView(text(record.optString("full_name", ""), 19, TEXT, true));
+        head.addView(text("Cari borc: " + money(record.optDouble("total_debt", 0)), 15, GREEN, true),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        body.addView(head);
+        JSONArray history = record.optJSONArray("history");
+        if (history == null || history.length() == 0) {
+            body.addView(empty("Tarixçə yoxdur."));
+            return;
+        }
+        for (int i = 0; i < history.length(); i++) {
+            JSONObject entry = history.optJSONObject(i);
+            if (entry == null) continue;
+            DebtHistoryAction action = DebtHistoryAction.of(entry.optString("action", ""));
+            int actionColor = action.direction > 0 ? Color.rgb(185, 45, 45)
+                    : action.direction < 0 ? GREEN : TEXT;
+            double amount = entry.optDouble("amount", 0);
+            LinearLayout c = card();
+            c.addView(text(action.label, 15, actionColor, true));
+            if (action.direction != 0 || amount != 0) {
+                double shownAmount = action.direction == 0 ? amount : Math.abs(amount);
+                c.addView(text("Məbləğ: " + action.amountPrefix(shownAmount) + money(shownAmount),
+                        17, actionColor, true));
+            }
+            c.addView(text("Əməliyyatdan sonra qalıq borc: " + money(entry.optDouble("balance_after", 0)),
+                    14, TEXT, true));
+            String timestamp = entry.optString("timestamp", "").trim();
+            if (!timestamp.isEmpty()) c.addView(text(timestamp, 12, MUTED, false));
+            String branch = entry.optString("branch", "").trim();
+            if (!branch.isEmpty()) c.addView(text("Filial: " + branch, 12, MUTED, false));
+            String note = entry.optString("note", "").trim();
+            if (!note.isEmpty()) c.addView(text("Qeyd: " + note, 13, MUTED, false));
+            body.addView(c);
+        }
+    }
 
     private String kitchenClearedTicketPrefsKey() {
         String serverKey = normalizeServerBase(serverBase);
