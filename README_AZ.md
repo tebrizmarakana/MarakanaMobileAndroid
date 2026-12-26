@@ -1,3 +1,21 @@
+# v197 — Rezervasiya düzəlişi, gəldi, kontakt seçimi
+
+v197 — Rezervasiya Düzənlə / Gəldi / Kişilər
+Aktiv rezerv kartlarında Düzənlə və Gəldi düymələri; redaktədə əvvəlki dəyərlər açılır, UUID və filial dəyişmir. Gəldi təsdiqindən sonra aktiv siyahı yenilənir. Online mövcud WordPress v1.2.30 API, Local IP üçün PC v1763 tələb olunur (yaratma/siyahı əvvəlki kimi).
+Yeni/düzəliş formunda Ad Soyad sağındakı Seç düyməsi telefon kontaktlarını açır, ad və telefon doldurulur. Bir neçə uyğun tətbiq varsa Samsung/Google və digər mövcud kontakt seçicilərindən seçmək, Standart olaraq yadda saxla mümkündür. Standartı dəyişmək üçün Seç düyməsini uzun basın. Kontakt tətbiqi quraşdırılmamışdırsa göstərilmir. READ_CONTACTS icazəsi tələb edilmir.
+Telefon sahəsində xarici nömrə yazılarkən avtomatik Azərbaycan prefiksi əlavə edilmir. Təsdiq zamanı ölkə kodu yoxlanılır. 
+
+# v196 – Rezervasiya filial seçimi
+
+Marakana Mobile v196 — Rezervasiya / Filial seçimi
+• Online: Yeni rezervasiya formasında Filial seçimi. Cari filial default; filial siyahısı real master token sorğusundan yüklənir. Seçilmiş filial ID-si həm HTTP başlığı, həm də branch_id mfb:<ID> kimi serverə göndərilir. Serverin qaytardığı filial ID-si yoxlanılır.
+• Rezerv yaradıldıqdan sonra həmin filialın aktiv rezerv siyahısı göstərilir. Tətbiqin ana filial bağlantısı, tokeni və sessiyası dəyişmir. PC offline olsa da WordPress serveri əlçatandırsa rezerv yaradıla bilər.
+• Local IP: bağlı PC-nin filialı göstərilir, digər filiallara yazı icazəsi saxtalaşdırılmır. Başqa filial seçmək üçün Online / Master Token rejimindən istifadə edin. Mövcud local API dəyişməyib.
+• PC v1762 və Rezervasiya WP v1.2.30 ilə mövcud API saxlanılır; yeni plugin tələb olunmur.
+• Xarici telefon, kontakt seçimi, push və daimi APK imzalama mexanizmi saxlanılıb.
+• GitHub Actions artefakt adı, versionCode və versionName v196 ilə uyğunlaşdırıldı (v195 paketində CI yoxlaması v193 qalmışdı).
+• Tam Android Studio/GitHub Actions mənbə layihəsi; canlı server/cihaz və imzalı APK build burada aparılmayıb.
+
 # Marakana Mobile v188 — İcarə təhvil alanın adı
 
 PC v1711 və WordPress İcarə V2 v0.17.20 ilə uyğunluq: Aktiv icarə Təhvil al zamanı adı boş buraxmaq olmaz, serverdə saxlanılır. Əvvəlki v185 funksiyaları saxlanılıb.

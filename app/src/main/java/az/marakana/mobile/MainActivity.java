@@ -5285,22 +5285,75 @@ public class MainActivity extends Activity {
     // v194: Native Reservation V2. Existing master/branch REST scope; no public form bypass.
     private static final int REQUEST_RESERVATION_CONTACT = 7303;
     private static final String RESERVATION_API = "/wp-json/marakana-reservation-v2/v1/reservations";
-    private AlertDialog reservationFormDialog;
+
+    // v196: form-local selection; never change the dashboard session or remote preferences.
+    private static final class ReservationBranch {
+        final int id;
+        final String name;
+        ReservationBranch(int id, String name) {
+            this.id = id;
+            String clean = name == null ? "" : name.trim();
+            this.name = clean.isEmpty() ? (id > 0 ? "Filial #" + id : "Local PC") : clean;
+        }
+        String storageId() { return "mfb:" + id; }
+    }
+
+    private ArrayList<ReservationBranch> reservationBranches(String token) throws Exception {
+        // The same authenticated gateway used by the application's existing branch selector.
+        JSONObject result = remoteGatewayCall("GET", REMOTE_GATEWAY_API + "/branches", null, token, 12000);
+        JSONArray rows = result.optJSONArray("branches");
+        if (rows == null) throw new Exception("Filial siyahısı alınmadı.");
+        ArrayList<ReservationBranch> branches = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            int id = row.optInt("id", 0);
+            if (id <= 0 || !seen.add(id)) continue;
+            branches.add(new ReservationBranch(id, row.optString("name", row.optString("branch_name", ""))));
+        }
+        if (branches.isEmpty()) throw new Exception("Filial siyahısı boşdur.");
+        return branches;
+    }
+
+    private static ReservationBranch findReservationBranch(List<ReservationBranch> choices, int id) {
+        for (ReservationBranch choice : choices) if (choice.id == id) return choice;
+        return null;
+    }
+    private static final String KEY_RESERVATION_CONTACT_APP = "reservation_contact_app";
+    private AlertDialog reservationFormDialog, reservationContactPickerDialog;
+    private String reservationPickerSession = "", reservationPickerMaster = "";
+    private int reservationPickerOriginBranch = 0;
     private EditText reservationContactName, reservationContactPhone;
 
     private boolean canOpenReservations() {
         // Existing admin permission is the conservative gate until a dedicated PC grant exists.
-        return isOnlineMode() && allowedMobileFeature("admin_qr")
-                && prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) > 0 && !loadRemoteTokenSecurely().isEmpty();
+        return allowedMobileFeature("admin_qr") && (isOnlineMode()
+                ? prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) > 0 && !loadRemoteTokenSecurely().isEmpty()
+                : serverBase != null && !serverBase.trim().isEmpty());
     }
 
     private boolean reservationScopeMatches(String session, String master, int branch) {
-        return canOpenReservations() && session.equals(sessionToken)
-                && branch == prefs.getInt(KEY_REMOTE_BRANCH_ID, 0)
-                && master.equals(loadRemoteTokenSecurely());
+        return canOpenReservations() && session.equals(sessionToken) && (branch > 0
+                ? isOnlineMode() && branch == prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) && master.equals(loadRemoteTokenSecurely())
+                : !isOnlineMode() && master.equals(serverBase));
     }
 
-    private JSONObject reservationRequest(String method, JSONObject payload, String master, int branch) throws Exception {
+    private JSONObject reservationRequest(String method, JSONObject payload, String master, int branch, String session) throws Exception {
+        if (branch == 0) {
+            String path = "GET".equals(method) ? "/api/mobile/reservation/list" : "/api/mobile/reservation/create";
+            if (payload != null && "POST".equals(method)) {
+                String operation = payload.optString("operation", "create");
+                if ("edit".equals(operation)) path = "/api/mobile/reservation/update";
+                else if ("arrive".equals(operation)) path = "/api/mobile/reservation/arrive";
+            }
+            JSONObject result = directHttpRequest(master, path, method, payload, session, 7000, 25000);
+            if (payload != null && !"/api/mobile/reservation/create".equals(path)) {
+                if (!payload.optString("expected_branch_id", "").equals(result.optString("branch_id", "")))
+                    throw new Exception("PC seçilmiş filialı təsdiqləmədi.");
+            }
+            return result;
+        }
         // Bind the request to the branch selected when the form opened, not mutable UI state.
         HttpURLConnection c = (HttpURLConnection) new URL(REMOTE_GATEWAY_BASE + RESERVATION_API
                 + ("GET".equals(method) ? "?limit=1000&tombstone_limit=1" : "")).openConnection();
@@ -5329,21 +5382,44 @@ public class MainActivity extends Activity {
             catch (Exception e) { throw new Exception("Rezervasiya serverindən düzgün cavab alınmadı (HTTP " + code + ")."); }
             if (code < 200 || code >= 300 || !result.optBoolean("ok", false))
                 throw new Exception(result.optString("message", "Rezervasiya serveri xətası (HTTP " + code + ")."));
+            String expected = "mfb:" + branch;
+            JSONObject responseBranch = result.optJSONObject("branch");
+            String actual = "GET".equals(method)
+                    ? (responseBranch == null ? "" : responseBranch.optString("id", ""))
+                    : result.optString("branch_id", "");
+            if (!expected.equals(actual)) throw new Exception("Server seçilmiş filialı təsdiqləmədi.");
             return result;
         } finally { c.disconnect(); }
     }
 
     private void showReservations() {
-        if (!canOpenReservations()) { toast("Rezervasiya üçün Online admin giriş tələb olunur."); return; }
-        final String session = sessionToken, master = loadRemoteTokenSecurely();
-        final int branch = prefs.getInt(KEY_REMOTE_BRANCH_ID, 0);
-        ScrollView scroll = screenWithBody("Rezervasiya", true, this::showDashboard, this::showReservations);
+        showReservationsFor(0, "");
+    }
+
+    private void showReservationsFor(int requestedBranch, String requestedName) {
+        if (!canOpenReservations()) { toast("Rezervasiya üçün admin səlahiyyəti tələb olunur."); return; }
+        final String session = sessionToken, master = isOnlineMode() ? loadRemoteTokenSecurely() : serverBase;
+        final int branch = isOnlineMode() ? prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) : 0;
+        final int displayBranch = branch > 0 && requestedBranch > 0 ? requestedBranch : branch;
+        final String displayName = displayBranch > 0
+                ? new ReservationBranch(displayBranch, displayBranch == branch
+                    ? prefs.getString(KEY_REMOTE_BRANCH_NAME, "") : requestedName).name
+                : "Local PC";
+        final Runnable refresh = () -> {
+            if (reservationScopeMatches(session, master, branch)) showReservationsFor(displayBranch, displayName);
+            else showReservations();
+        };
+        ScrollView scroll = screenWithBody("Rezervasiya", true, this::showDashboard, refresh);
         LinearLayout body = scrollBody(scroll);
-        body.addView(text("Filial: " + prefs.getString(KEY_REMOTE_BRANCH_NAME, ""), 15, MUTED, true));
+        TextView branchLabel = text("Filial: " + displayName, 15, MUTED, true);
+        body.addView(branchLabel);
         spacer(body, 10);
         Button create = button("＋ Yeni rezervasiya", BLUE, Color.WHITE);
         body.addView(create);
-        create.setOnClickListener(v -> showReservationForm());
+        create.setEnabled(branch > 0);
+        if (branch > 0) create.setOnClickListener(v -> {
+            if (reservationScopeMatches(session, master, branch)) showReservationForm("", displayBranch, displayName);
+        });
         spacer(body, 16);
         body.addView(text("Aktiv rezervasiyalar", 17, TEXT, true));
         spacer(body, 8);
@@ -5352,10 +5428,22 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             try {
                 if (!reservationScopeMatches(session, master, branch)) return;
-                JSONObject result = reservationRequest("GET", null, master, branch);
+                JSONObject result = reservationRequest("GET", null, master, displayBranch, session);
                 runOnUiThread(() -> {
                     if (!list.isAttachedToWindow() || !reservationScopeMatches(session, master, branch)) return;
                     list.removeAllViews();
+                    if (branch == 0) {
+                        String localBranch = result.optString("branch_id", "");
+                        String localName = result.optString("branch_name", "");
+                        branchLabel.setText("Filial: " + localName);
+                        create.setEnabled(!localBranch.isEmpty());
+                        create.setOnClickListener(v -> {
+                            if (reservationScopeMatches(session, master, branch)) showReservationForm(localBranch, 0, localName);
+                        });
+                    } else {
+                        JSONObject serverBranch = result.optJSONObject("branch");
+                        if (serverBranch != null) branchLabel.setText("Filial: " + serverBranch.optString("name", displayName));
+                    }
                     JSONArray items = result.optJSONArray("reservations");
                     if (items == null) { list.addView(empty("Server rezervasiya siyahısını qaytarmadı.")); return; }
                     ArrayList<JSONObject> active = new ArrayList<>();
@@ -5374,7 +5462,33 @@ public class MainActivity extends Activity {
                         c.addView(text(when + "  •  " + item.optInt("party_size", 1) + " nəfər", 14, TEXT, true));
                         String note = item.optString("note", "");
                         if (!note.isEmpty()) c.addView(text("Qeyd: " + note, 13, MUTED, false));
-                        c.addView(text("Gözləyir", 13, GREEN, true)); list.addView(c);
+                        c.addView(text("Gözləyir", 13, GREEN, true));
+                        String rowBranch = item.optString("branch_id", "");
+                        String rowId = item.optString("reservation_uuid", "");
+                        boolean correctBranch = displayBranch > 0 ? ("mfb:" + displayBranch).equals(rowBranch)
+                                : rowBranch.equals(result.optString("branch_id", ""));
+                        if (!rowId.isEmpty() && !rowBranch.isEmpty() && correctBranch) {
+                            spacer(c, 8);
+                            LinearLayout actions = new LinearLayout(this);
+                            actions.setOrientation(LinearLayout.HORIZONTAL);
+                            Button edit = button("Düzənlə", CARD, BLUE);
+                            Button arrived = button("Gəldi", GREEN, Color.WHITE);
+                            LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                            editLp.setMargins(0, 0, dp(8), 0);
+                            actions.addView(edit, editLp);
+                            actions.addView(arrived, new LinearLayout.LayoutParams(0, dp(44), 1f));
+                            c.addView(actions);
+                            String rowName = item.optString("branch_name", displayName);
+                            edit.setOnClickListener(v -> {
+                                if (!reservationScopeMatches(session, master, branch)) return;
+                                showReservationForm(rowBranch, displayBranch, rowName, item);
+                            });
+                            arrived.setOnClickListener(v -> {
+                                if (!reservationScopeMatches(session, master, branch)) return;
+                                confirmReservationArrival(item, displayBranch, rowName, branch, session, master, edit, arrived);
+                            });
+                        }
+                        list.addView(c);
                     }
                     if (items.length() >= 1000) list.addView(empty("Serverin ilk 1000 qeydi göstərilir."));
                 });
@@ -5382,33 +5496,82 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!list.isAttachedToWindow() || !reservationScopeMatches(session, master, branch)) return;
                     list.removeAllViews(); list.addView(empty(e.getMessage() == null ? "Siyahı yüklənmədi." : e.getMessage()));
-                    Button retry = button("Yenilə", BLUE, Color.WHITE); list.addView(retry); retry.setOnClickListener(v -> showReservations());
+                    Button retry = button("Yenilə", BLUE, Color.WHITE); list.addView(retry); retry.setOnClickListener(v -> refresh.run());
                 });
             }
         });
     }
 
-    private void showReservationForm() {
+    private void showReservationForm(String localBranch, int defaultBranch, String branchName) {
+        showReservationForm(localBranch, defaultBranch, branchName, null);
+    }
+
+    private void showReservationForm(String localBranch, int defaultBranch, String branchName, JSONObject existing) {
+        final boolean editing = existing != null;
         if (!canOpenReservations()) { toast("Rezervasiya səlahiyyəti yoxdur."); return; }
-        final String session = sessionToken, master = loadRemoteTokenSecurely();
-        final int branch = prefs.getInt(KEY_REMOTE_BRANCH_ID, 0);
-        final String uuid = java.util.UUID.randomUUID().toString();
+        final String session = sessionToken, master = isOnlineMode() ? loadRemoteTokenSecurely() : serverBase;
+        final int branch = isOnlineMode() ? prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) : 0;
+        final String uuid = editing ? existing.optString("reservation_uuid", "") : java.util.UUID.randomUUID().toString();
+        if (editing && (uuid.isEmpty() || !"waiting".equalsIgnoreCase(existing.optString("status"))
+                || !localBranch.equals(existing.optString("branch_id", ""))
+                || (branch > 0 && (defaultBranch <= 0 || !("mfb:" + defaultBranch).equals(localBranch))))) {
+            toast("Rezervasiya başqa filiala aiddir və ya artıq aktiv deyil."); return;
+        }
         final java.time.ZoneId baku = java.time.ZoneId.of("Asia/Baku");
         final java.time.LocalDateTime[] chosen = {java.time.LocalDateTime.now(baku).plusMinutes(15).withSecond(0).withNano(0)};
+        if (editing) {
+            try { chosen[0] = java.time.LocalDateTime.parse(existing.optString("reserved_for").replace(' ', 'T')); }
+            catch (Exception e) { toast("Rezervasiya tarixi oxunmadı. Siyahını yeniləyin."); return; }
+        }
+        final java.time.LocalDateTime initialTime = chosen[0];
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(false);
         LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18), dp(10), dp(18), dp(12));
         scroll.addView(form);
-        form.addView(text("Filial: " + prefs.getString(KEY_REMOTE_BRANCH_NAME, ""), 14, MUTED, true)); spacer(form, 10);
-        EditText name = accountField(form, "Ad Soyad *", "Müştərinin adı və soyadı", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        EditText phone = accountField(form, "Telefon *", "050 123 45 67", "", InputType.TYPE_CLASS_PHONE);
+        // A branch is chosen independently of the currently logged-in PC.
+        // Local IP keeps the connected PC's authoritative branch (no remote-token bypass).
+        final ReservationBranch[] selectedBranch = {new ReservationBranch(branch > 0
+                ? (defaultBranch > 0 ? defaultBranch : branch) : 0, branchName)};
+        final ArrayList<ReservationBranch> branchChoices = new ArrayList<>();
+        branchChoices.add(selectedBranch[0]);
+        final boolean[] branchLoading = {false}, branchLocked = {false};
+        final Runnable[] fetchBranches = new Runnable[1];
+        form.addView(text("Filial *", 13, MUTED, true));
+        Button branchSelect = button(selectedBranch[0].name + (branch > 0 && !editing ? "  ▾" : ""), CARD, TEXT);
+        branchSelect.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        branchSelect.setEnabled(branch > 0 && !editing);
+        form.addView(branchSelect, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        TextView branchHint = text("", 12, MUTED, false);
+        branchHint.setVisibility(View.GONE);
+        form.addView(branchHint);
+        spacer(form, 10);
+        form.addView(text("Ad Soyad *", 13, MUTED, true));
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText name = input("Müştərinin adı və soyadı");
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(190)});
-        Button contacts = button("👤 Kişilərimdən seç", CARD, BLUE); form.addView(contacts); spacer(form, 12);
+        if (editing) name.setText(existing.optString("customer_name", ""));
+        nameRow.addView(name, new LinearLayout.LayoutParams(0, dp(54), 1f));
+        Button contacts = button("Seç", CARD, BLUE);
+        LinearLayout.LayoutParams contactLp = new LinearLayout.LayoutParams(dp(78), dp(54));
+        contactLp.setMargins(dp(8), 0, 0, 0);
+        nameRow.addView(contacts, contactLp);
+        form.addView(nameRow); spacer(form, 10);
+        // Do not use the generic Azerbaijan-only text watcher while a foreign
+        // number is still being typed; ReservationPhone validates on save.
+        form.addView(text("Telefon *", 13, MUTED, true));
+        EditText phone = input("050 123 45 67 / +90 555 123 45 67");
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        if (editing) phone.setText(existing.optString("phone", ""));
+        form.addView(phone); spacer(form, 10);
         contacts.setOnClickListener(v -> {
             if (!reservationScopeMatches(session, master, branch)) { toast("Sessiya dəyişib."); return; }
-            Intent pick = new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
-            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            try { startActivityForResult(pick, REQUEST_RESERVATION_CONTACT); }
-            catch (Exception e) { toast("Telefonun kontakt seçicisi açılmadı. Nömrəni əl ilə yazın."); }
+            chooseReservationContactApp(false);
+        });
+        contacts.setOnLongClickListener(v -> {
+            if (!reservationScopeMatches(session, master, branch)) return true;
+            chooseReservationContactApp(true);
+            return true;
         });
         form.addView(text("Rezervasiya tarixi və saatı (Bakı vaxtı) *", 13, MUTED, true));
         Button date = button("", CARD, TEXT), time = button("", CARD, TEXT);
@@ -5421,17 +5584,77 @@ public class MainActivity extends Activity {
             }, d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
             // DatePicker uses device-local midnight; preserve the Baku calendar date.
             java.time.LocalDate today = java.time.LocalDate.now(baku);
-            picker.getDatePicker().setMinDate(today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()); picker.show();
+            java.time.LocalDate earliest = editing && initialTime.toLocalDate().isBefore(today) ? initialTime.toLocalDate() : today;
+            picker.getDatePicker().setMinDate(earliest.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()); picker.show();
         });
         time.setOnClickListener(v -> new TimePickerDialog(this,(view,h,m)->{ chosen[0]=chosen[0].withHour(h).withMinute(m); update.run(); },chosen[0].getHour(),chosen[0].getMinute(),true).show());
-        EditText party = accountField(form, "Nəfər sayı *", "1–50", "1", InputType.TYPE_CLASS_NUMBER);
-        EditText note = accountField(form, "Qeyd (istəyə bağlı)", "Əlavə məlumat", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText party = accountField(form, "Nəfər sayı *", "1–50", editing ? String.valueOf(existing.optInt("party_size", 1)) : "1", InputType.TYPE_CLASS_NUMBER);
+        EditText note = accountField(form, "Qeyd (istəyə bağlı)", "Əlavə məlumat", editing ? existing.optString("note", "") : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         note.setSingleLine(false); note.setMinLines(2); note.setMaxLines(4);
         TextView status = text("", 13, MUTED, false); form.addView(status);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Yeni rezervasiya").setView(scroll)
-                .setNegativeButton("Ləğv", null).setPositiveButton("Rezervasiya yarat", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(editing ? "Rezervasiya düzəlişi" : "Yeni rezervasiya").setView(scroll)
+                .setNegativeButton("Ləğv", null).setPositiveButton(editing ? "Yadda saxla" : "Rezervasiya yarat", null).create();
         reservationFormDialog=dialog; reservationContactName=name; reservationContactPhone=phone;
+        // Fetch live authorized filial names, not global cache from a different token.
+        // If the list is unavailable, the existing connected branch remains usable.
+        fetchBranches[0] = () -> {
+            if (editing || branch <= 0 || branchLoading[0] || branchLocked[0] || !dialog.isShowing()
+                    || !reservationScopeMatches(session, master, branch)) return;
+            branchLoading[0] = true;
+            branchSelect.setEnabled(false);
+            branchHint.setText("Filiallar yüklənir…");
+            branchHint.setVisibility(View.VISIBLE);
+            io.execute(() -> {
+                try {
+                    if (!reservationScopeMatches(session, master, branch)) return;
+                    ArrayList<ReservationBranch> fresh = reservationBranches(master);
+                    runOnUiThread(() -> {
+                        branchLoading[0] = false;
+                        if (!dialog.isShowing() || branchLocked[0] || !reservationScopeMatches(session, master, branch)) return;
+                        ReservationBranch keep = selectedBranch[0] == null ? null
+                                : findReservationBranch(fresh, selectedBranch[0].id);
+                        branchChoices.clear();
+                        branchChoices.addAll(fresh);
+                        // A server that no longer lists the old branch must not silently
+                        // send the booking to another filial. Require explicit selection.
+                        selectedBranch[0] = keep;
+                        branchSelect.setText(keep == null ? "Filial seçin  ▾" : keep.name + "  ▾");
+                        branchHint.setVisibility(View.GONE);
+                        branchSelect.setEnabled(true);
+                    });
+                } catch (Exception err) {
+                    runOnUiThread(() -> {
+                        branchLoading[0] = false;
+                        if (!dialog.isShowing() || branchLocked[0] || !reservationScopeMatches(session, master, branch)) return;
+                        branchHint.setText("Filial siyahısı alınmadı. Yenidən yoxlamaq üçün filial düyməsinə basın.");
+                        branchHint.setVisibility(View.VISIBLE);
+                        branchSelect.setEnabled(true);
+                    });
+                }
+            });
+        };
+        branchSelect.setOnClickListener(v -> {
+            if (editing || branchLoading[0] || branchLocked[0] || !reservationScopeMatches(session, master, branch)) return;
+            if (branchHint.getVisibility() == View.VISIBLE) { fetchBranches[0].run(); return; }
+            final ArrayList<ReservationBranch> choices = new ArrayList<>(branchChoices);
+            String[] labels = new String[choices.size()];
+            int checked = -1;
+            for (int i = 0; i < choices.size(); i++) {
+                ReservationBranch choice = choices.get(i);
+                labels[i] = choice.name;
+                if (selectedBranch[0] != null && choice.id == selectedBranch[0].id) checked = i;
+            }
+            new AlertDialog.Builder(this).setTitle("Filial seçin")
+                .setSingleChoiceItems(labels, checked, (picker, which) -> {
+                    picker.dismiss();
+                    if (!dialog.isShowing() || branchLocked[0] || !reservationScopeMatches(session, master, branch)) return;
+                    selectedBranch[0] = choices.get(which);
+                    branchSelect.setText(selectedBranch[0].name + "  ▾");
+                    status.setText("");
+                }).setNegativeButton("Bağla", null).show();
+        });
         dialog.setOnDismissListener(d -> {
+            if (reservationContactPickerDialog == dialog) reservationContactPickerDialog = null;
             if (reservationFormDialog == dialog) { reservationFormDialog=null; reservationContactName=null; reservationContactPhone=null; }
         });
         dialog.setOnShowListener(d -> {
@@ -5439,20 +5662,34 @@ public class MainActivity extends Activity {
             Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             save.setOnClickListener(v -> {
                 if (!reservationScopeMatches(session, master, branch)) { dialog.dismiss(); toast("Sessiya və ya filial dəyişib. Yenidən açın."); return; }
+                final ReservationBranch target = selectedBranch[0];
+                if (target == null || (branch > 0 && (target.id <= 0 || branchLoading[0]))) {
+                    status.setText(branchLoading[0] ? "Filial siyahısının yüklənməsini gözləyin." : "Filial seçin.");
+                    return;
+                }
                 String fullName = name.getText().toString().trim();
-                String number = normalizeAzerbaijanPhone(phone.getText().toString().trim());
-                if (number.startsWith("00994")) number = normalizeAzerbaijanPhone(number.substring(2));
+                String number = ReservationPhone.normalize(phone.getText().toString());
                 int count; try { count=Integer.parseInt(party.getText().toString().trim()); } catch(Exception e){count=0;}
                 if (fullName.isEmpty()) { name.setError("Ad və soyad daxil edin"); return; }
-                if (!number.matches("\\+994[0-9]{9}")) { phone.setError("Düzgün Azərbaycan mobil nömrəsi daxil edin"); return; }
+                if (number.isEmpty()) { phone.setError("Telefonu ölkə kodu ilə daxil edin (məs. +90 555 123 45 67)"); return; }
                 if (count<1 || count>50) { party.setError("1–50 nəfər daxil edin"); return; }
-                if (chosen[0].isBefore(java.time.LocalDateTime.now(baku).withSecond(0).withNano(0))) { status.setText("Keçmiş tarixə rezervasiya etmək olmaz."); return; }
+                if (chosen[0].isBefore(java.time.LocalDateTime.now(baku).withSecond(0).withNano(0))
+                        && (!editing || !chosen[0].equals(initialTime))) {
+                    status.setText("Keçmiş tarixə rezervasiya etmək olmaz."); return;
+                }
                 JSONObject payload = new JSONObject();
                 try { payload.put("reservation_uuid", uuid).put("customer_name",fullName).put("phone",number)
                     .put("reserved_for",chosen[0].format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")))
-                    .put("party_size",count).put("status","waiting").put("note",note.getText().toString().trim()); }
+                    .put("party_size",count).put("status","waiting").put("note",note.getText().toString().trim())
+                    .put("operation", editing ? "edit" : "create");
+                    if (branch > 0) payload.put("branch_id", target.storageId());
+                    else payload.put("expected_branch_id", localBranch);
+                }
                 catch (Exception e) { status.setText("Məlumat hazırlanmadı."); return; }
-                // UUID is kept for retries of this form; server enforces branch and phone uniqueness.
+                // Keep UUID and target branch fixed once a write may have reached the server.
+                // On timeout the same form retries the same branch, not another branch.
+                branchLocked[0] = true;
+                branchSelect.setEnabled(false);
                 save.setEnabled(false); dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
                 dialog.setCancelable(false); dialog.setCanceledOnTouchOutside(false);
                 for (View field : new View[]{name,phone,contacts,date,time,party,note}) field.setEnabled(false);
@@ -5460,17 +5697,34 @@ public class MainActivity extends Activity {
                 io.execute(() -> {
                     try {
                         if (!reservationScopeMatches(session, master, branch)) throw new Exception("Sessiya və ya filial dəyişib.");
-                        JSONObject result=reservationRequest("POST",payload,master,branch);
+                        // Existing V2 API updates the same UUID. Verify it is still active
+                        // first, so an old form cannot silently insert a missing booking.
+                        if (editing && branch > 0) {
+                            JSONObject latest = reservationRequest("GET", null, master, target.id, session);
+                            JSONObject active = findActiveReservation(latest, uuid, target.storageId());
+                            if (active == null) throw new Exception("Rezervasiya artıq aktiv deyil. Siyahını yeniləyin.");
+                            if (!sameReservationFields(existing, active) && !sameReservationFields(payload, active))
+                                throw new Exception("Rezervasiya başqa cihazda dəyişib. Siyahını yeniləyib yenidən açın.");
+                        }
+                        if (!reservationScopeMatches(session, master, branch)) throw new Exception("Sessiya dəyişib.");
+                        JSONObject result=reservationRequest("POST",payload,master,target.id,session);
                         if (!uuid.equals(result.optString("reservation_uuid")) || !"waiting".equals(result.optString("status"))) throw new Exception("Server rezervasiyanı təsdiqləmədi.");
                         runOnUiThread(() -> {
                             if (!dialog.isShowing()) return;
                             dialog.dismiss();
-                            if (reservationScopeMatches(session,master,branch)) { toast("Rezervasiya yaradıldı."); showReservations(); }
+                            if (reservationScopeMatches(session,master,branch)) {
+                                toast((editing ? "Düzəliş yadda saxlanıldı: " : "Rezervasiya yaradıldı: ") + target.name);
+                                showReservationsFor(target.id, target.name);
+                            }
                         });
                     } catch (Exception e) { runOnUiThread(() -> {
                         if (!dialog.isShowing()) return;
                         if (!reservationScopeMatches(session,master,branch)) { dialog.dismiss(); return; }
                         status.setText(e.getMessage()==null?"Rezervasiya təsdiqlənmədi. Yenidən yoxlayın.":e.getMessage());
+                        if (branch > 0 && !editing) {
+                            branchHint.setText("Eyni filialda yenidən cəhd edə bilərsiniz. Filialı dəyişmək üçün formanı yenidən açın.");
+                            branchHint.setVisibility(View.VISIBLE);
+                        }
                         save.setEnabled(true); dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true); dialog.setCancelable(true); dialog.setCanceledOnTouchOutside(true);
                         for (View field : new View[]{name,phone,contacts,date,time,party,note}) field.setEnabled(true);
                     }); }
@@ -5478,10 +5732,185 @@ public class MainActivity extends Activity {
             });
         });
         dialog.show();
+        if (branch > 0 && !editing) fetchBranches[0].run();
+    }
+
+    private static JSONObject findActiveReservation(JSONObject list, String uuid, String branchId) {
+        JSONArray rows = list.optJSONArray("reservations");
+        if (rows == null) return null;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row != null && uuid.equals(row.optString("reservation_uuid"))
+                    && branchId.equals(row.optString("branch_id"))
+                    && "waiting".equalsIgnoreCase(row.optString("status"))) return row;
+        }
+        return null;
+    }
+
+    private static boolean sameReservationFields(JSONObject a, JSONObject b) {
+        if (a == null || b == null) return false;
+        String ap = ReservationPhone.normalize(a.optString("phone", ""));
+        String bp = ReservationPhone.normalize(b.optString("phone", ""));
+        String ad = a.optString("reserved_for", "").replace(' ', 'T');
+        String bd = b.optString("reserved_for", "").replace(' ', 'T');
+        return a.optString("customer_name", "").trim().equals(b.optString("customer_name", "").trim())
+                && (ap.isEmpty() || bp.isEmpty() ? a.optString("phone", "").equals(b.optString("phone", "")) : ap.equals(bp))
+                && ad.equals(bd) && a.optInt("party_size", 1) == b.optInt("party_size", 1)
+                && a.optString("note", "").trim().equals(b.optString("note", "").trim());
+    }
+
+    private void confirmReservationArrival(JSONObject item, int targetBranch, String branchName, int originBranch,
+                                           String session, String master, Button edit, Button arrived) {
+        final String uuid = item.optString("reservation_uuid", ""), rowBranch = item.optString("branch_id", "");
+        if (uuid.isEmpty() || rowBranch.isEmpty() || !"waiting".equalsIgnoreCase(item.optString("status"))
+                || (targetBranch > 0 && !("mfb:" + targetBranch).equals(rowBranch))) {
+            toast("Rezervasiya artıq aktiv deyil."); return;
+        }
+        new AlertDialog.Builder(this).setTitle("Gəldi")
+            .setMessage(item.optString("customer_name", "") + " üçün rezervasiyanı gəldi kimi bağlayaq?")
+            .setNegativeButton("Ləğv", null).setPositiveButton("Gəldi", (d, w) -> {
+                if (!reservationScopeMatches(session, master, originBranch)) return;
+                edit.setEnabled(false); arrived.setEnabled(false); arrived.setText("Gözləyin…");
+                io.execute(() -> {
+                    try {
+                        if (!reservationScopeMatches(session, master, originBranch)) throw new Exception("Sessiya dəyişib.");
+                        JSONObject payload = new JSONObject()
+                            .put("operation", "arrive").put("reservation_uuid", uuid).put("status", "arrived")
+                            .put("customer_name", item.optString("customer_name", "")).put("phone", item.optString("phone", ""))
+                            .put("reserved_for", item.optString("reserved_for", "")).put("party_size", item.optInt("party_size", 1))
+                            .put("note", item.optString("note", ""));
+                        if (targetBranch > 0) payload.put("branch_id", rowBranch);
+                        else payload.put("expected_branch_id", rowBranch);
+                        JSONObject result = reservationRequest("POST", payload, master, targetBranch, session);
+                        if (!uuid.equals(result.optString("reservation_uuid")) || !"arrived".equals(result.optString("status"))
+                                || (targetBranch > 0 && (!result.optBoolean("arrival_receipt") || !result.optBoolean("reservation_tombstone"))))
+                            throw new Exception("Server Gəldi əməliyyatını təsdiqləmədi. Yenidən yoxlayın.");
+                        runOnUiThread(() -> {
+                            if (reservationScopeMatches(session, master, originBranch) && arrived.isAttachedToWindow()) {
+                                toast("Rezervasiya gəldi kimi bağlandı.");
+                                showReservationsFor(targetBranch, branchName);
+                            }
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> {
+                            if (!reservationScopeMatches(session, master, originBranch) || !arrived.isAttachedToWindow()) return;
+                            edit.setEnabled(true); arrived.setEnabled(true); arrived.setText("Gəldi");
+                            new AlertDialog.Builder(this).setTitle("Gəldi")
+                                .setMessage(e.getMessage() == null ? "Əməliyyat təsdiqlənmədi." : e.getMessage())
+                                .setPositiveButton("Bağla", null).show();
+                        });
+                    }
+                });
+            }).show();
+    }
+
+    private Intent reservationContactIntent(String packageName) {
+        Intent pick = new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (packageName != null && !packageName.isEmpty()) pick.setPackage(packageName);
+        return pick;
+    }
+
+    private void chooseReservationContactApp(boolean forceChoice) {
+        final AlertDialog formDialog = reservationFormDialog;
+        if (formDialog == null || !formDialog.isShowing()) return;
+        // Query only compatible installed apps. No READ_CONTACTS/QUERY_ALL_PACKAGES permission.
+        final LinkedHashMap<String, String> apps = new LinkedHashMap<>();
+        String[] known = {"com.samsung.android.app.contacts", "com.google.android.contacts", "com.android.contacts"};
+        for (String pkg : known) {
+            if (reservationContactIntent(pkg).resolveActivity(getPackageManager()) != null) {
+                String label;
+                if (pkg.equals(known[0])) label = "Samsung Kişilər";
+                else if (pkg.equals(known[1])) label = "Google Kişilər";
+                else label = "Telefonun Kişilər tətbiqi";
+                apps.put(pkg, label);
+            }
+        }
+        for (android.content.pm.ResolveInfo info : getPackageManager().queryIntentActivities(
+                reservationContactIntent(""), PackageManager.MATCH_DEFAULT_ONLY)) {
+            if (info.activityInfo == null || !info.activityInfo.exported) continue;
+            String pkg = info.activityInfo.packageName;
+            if (pkg == null || pkg.equals(getPackageName()) || apps.containsKey(pkg)) continue;
+            apps.put(pkg, String.valueOf(info.loadLabel(getPackageManager())));
+        }
+        String saved = prefs.getString(KEY_RESERVATION_CONTACT_APP, "");
+        if (!forceChoice && apps.containsKey(saved)) {
+            launchReservationContactPicker(formDialog, saved);
+            return;
+        }
+        if (apps.isEmpty()) {
+            launchReservationContactPicker(formDialog, "");
+            return;
+        }
+        if (apps.size() == 1 && !forceChoice) {
+            launchReservationContactPicker(formDialog, apps.keySet().iterator().next());
+            return;
+        }
+        final String[] packages = apps.keySet().toArray(new String[0]);
+        String[] labels = apps.values().toArray(new String[0]);
+        int selected = -1;
+        for (int i = 0; i < packages.length; i++) if (packages[i].equals(saved)) selected = i;
+        final int[] choice = {selected};
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        options.setPadding(dp(18), dp(4), dp(18), dp(8));
+        android.widget.RadioGroup group = new android.widget.RadioGroup(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.length; i++) {
+            android.widget.RadioButton option = new android.widget.RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(labels[i]); option.setTag(i);
+            group.addView(option);
+            if (i == selected) group.check(option.getId());
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            View picked = g.findViewById(id);
+            choice[0] = picked == null ? -1 : (Integer)picked.getTag();
+        });
+        options.addView(group);
+        CheckBox remember = new CheckBox(this);
+        remember.setText("Standart olaraq yadda saxla");
+        remember.setChecked(!saved.isEmpty());
+        options.addView(remember);
+        AlertDialog picker = new AlertDialog.Builder(this).setTitle("Kişilər tətbiqini seçin").setView(options)
+                .setNegativeButton("Ləğv", null).setPositiveButton("Aç", null).create();
+        picker.setOnShowListener(d -> picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (choice[0] < 0 || choice[0] >= packages.length) { toast("Tətbiqi seçin."); return; }
+            if (reservationFormDialog != formDialog || !formDialog.isShowing()) { picker.dismiss(); return; }
+            String selectedPackage = packages[choice[0]];
+            if (remember.isChecked()) prefs.edit().putString(KEY_RESERVATION_CONTACT_APP, selectedPackage).apply();
+            else prefs.edit().remove(KEY_RESERVATION_CONTACT_APP).apply();
+            picker.dismiss();
+            launchReservationContactPicker(formDialog, selectedPackage);
+        }));
+        picker.show();
+    }
+
+    private void launchReservationContactPicker(AlertDialog formDialog, String packageName) {
+        if (reservationFormDialog != formDialog || !formDialog.isShowing()) return;
+        reservationContactPickerDialog = formDialog;
+        reservationPickerSession = sessionToken;
+        reservationPickerMaster = isOnlineMode() ? loadRemoteTokenSecurely() : serverBase;
+        reservationPickerOriginBranch = isOnlineMode() ? prefs.getInt(KEY_REMOTE_BRANCH_ID, 0) : 0;
+        try { startActivityForResult(reservationContactIntent(packageName), REQUEST_RESERVATION_CONTACT); }
+        catch (Exception e) {
+            reservationContactPickerDialog = null;
+            if (!packageName.isEmpty()) {
+                prefs.edit().remove(KEY_RESERVATION_CONTACT_APP).apply();
+                try {
+                    reservationContactPickerDialog = formDialog;
+                    startActivityForResult(reservationContactIntent(""), REQUEST_RESERVATION_CONTACT);
+                    return;
+                } catch (Exception ignored) { reservationContactPickerDialog = null; }
+            }
+            toast("Telefonun kontakt seçicisi açılmadı. Nömrəni əl ilə yazın.");
+        }
     }
 
     private void fillReservationContact(Intent data) {
         if (data == null || data.getData() == null || reservationFormDialog == null || !reservationFormDialog.isShowing()
+                || reservationContactPickerDialog != reservationFormDialog
+                || !reservationScopeMatches(reservationPickerSession, reservationPickerMaster, reservationPickerOriginBranch)
                 || reservationContactName == null || reservationContactPhone == null) return;
         // Only query the one URI explicitly selected by the operator. No READ_CONTACTS permission.
         String[] columns={android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -5491,9 +5920,8 @@ public class MainActivity extends Activity {
             String displayName=cursor.getString(0), number=cursor.getString(1);
             reservationContactName.setText(displayName == null ? "" : displayName.trim());
             if (number!=null) {
-                String normalized=normalizeAzerbaijanPhone(number);
-                if (normalized.startsWith("00994")) normalized=normalizeAzerbaijanPhone(normalized.substring(2));
-                reservationContactPhone.setText(normalized);
+                String normalized=ReservationPhone.normalize(number);
+                reservationContactPhone.setText(normalized.isEmpty() ? number : normalized);
             }
         } catch (Exception e) { toast("Kontakt oxunmadı. Ad və nömrəni əl ilə daxil edin."); }
     }
@@ -10522,6 +10950,8 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_RESERVATION_CONTACT) {
             if (resultCode == RESULT_OK) fillReservationContact(data);
+            reservationContactPickerDialog = null;
+            reservationPickerSession = ""; reservationPickerMaster = ""; reservationPickerOriginBranch = 0;
             return;
         }
         if (requestCode == REQUEST_SCAN_SERVER_QR || requestCode == REQUEST_SCAN_ADMIN_QR) {
