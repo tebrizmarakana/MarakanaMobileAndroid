@@ -1,3 +1,13 @@
+# v198 — Rezervasiya filial dəyişimi
+
+Marakana Mobile v198 — Rezervasiya ekranında filial dəyişimi
+• Yeni rezervasiya düyməsi qısaldıldı; sağda Filial dəyiş düyməsi.
+• Online rejimdə canlı filial siyahısı açılır, hazırda göstərilən filial seçili görünür. Filial seçildikdən sonra yalnız həmin filialın aktiv rezervləri yüklənir; Offline PC-lərin sayt rezervləri də görünə bilər.
+• Ana ekranın filialı, token və sessiya dəyişmir. Yeni rezerv seçilmiş filialla açılır; Düzənlə/Gəldi həmin rezervin filialında işləyir.
+• Yenilə həmin filial siyahısını təzələyir. Köhnə ekran və sessiyaya aid asinxron cavablar rədd edilir. Səhv filial ID-li sətirlər göstərilmir.
+• Local IP rejimində PC-nin öz filialı saxlanılır; digər filialları görmək üçün Online rejim lazımdır.
+• PC v1763 və WordPress Rezervasiya v1.2.30 API olduğu kimi saxlanılır; əlavə PC və plugin yeniləməsi lazım deyil.
+
 # v197 — Rezervasiya düzəlişi, gəldi, kontakt seçimi
 
 v197 — Rezervasiya Düzənlə / Gəldi / Kişilər

@@ -5396,6 +5396,69 @@ public class MainActivity extends Activity {
         showReservationsFor(0, "");
     }
 
+    // v198: choose the branch for this reservation screen only. The main
+    // dashboard branch, user session and connection preferences stay untouched.
+    private void showReservationBranchPicker(int displayBranch, int originBranch, String session,
+                                             String master, View anchor) {
+        if (!anchor.isAttachedToWindow() || !reservationScopeMatches(session, master, originBranch)) return;
+        if (originBranch <= 0) {
+            toast("Digər filialları görmək üçün Online rejimdən istifadə edin.");
+            return;
+        }
+        final AlertDialog loading = new AlertDialog.Builder(this)
+                .setTitle("Filial seçin")
+                .setMessage("Filiallar yüklənir…")
+                .setNegativeButton("Bağla", null)
+                .create();
+        loading.show();
+        io.execute(() -> {
+            try {
+                if (!reservationScopeMatches(session, master, originBranch)) {
+                    runOnUiThread(() -> { if (loading.isShowing()) loading.dismiss(); });
+                    return;
+                }
+                // Live, authorized branch list. Offline PCs can also have
+                // server-side reservations, so don't filter by PC online status.
+                final ArrayList<ReservationBranch> choices = reservationBranches(master);
+                runOnUiThread(() -> {
+                    if (!loading.isShowing()) return;
+                    loading.dismiss();
+                    if (!anchor.isAttachedToWindow() || !reservationScopeMatches(session, master, originBranch)) return;
+                    String[] labels = new String[choices.size()];
+                    int checked = -1;
+                    for (int i = 0; i < choices.size(); i++) {
+                        ReservationBranch choice = choices.get(i);
+                        labels[i] = choice.name;
+                        if (choice.id == displayBranch) checked = i;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Filial seçin")
+                            .setSingleChoiceItems(labels, checked, (picker, which) -> {
+                                picker.dismiss();
+                                if (!anchor.isAttachedToWindow()
+                                        || !reservationScopeMatches(session, master, originBranch)
+                                        || which < 0 || which >= choices.size()) return;
+                                ReservationBranch choice = choices.get(which);
+                                showReservationsFor(choice.id, choice.name);
+                            })
+                            .setNegativeButton("Bağla", null).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!loading.isShowing()) return;
+                    loading.dismiss();
+                    if (!anchor.isAttachedToWindow() || !reservationScopeMatches(session, master, originBranch)) return;
+                    new AlertDialog.Builder(this).setTitle("Filial siyahısı")
+                            .setMessage(e.getMessage() == null ? "Filial siyahısı yüklənmədi." : e.getMessage())
+                            .setNegativeButton("Bağla", null)
+                            .setPositiveButton("Yenilə", (dialog, which) ->
+                                    showReservationBranchPicker(displayBranch, originBranch, session, master, anchor))
+                            .show();
+                });
+            }
+        });
+    }
+
     private void showReservationsFor(int requestedBranch, String requestedName) {
         if (!canOpenReservations()) { toast("Rezervasiya üçün admin səlahiyyəti tələb olunur."); return; }
         final String session = sessionToken, master = isOnlineMode() ? loadRemoteTokenSecurely() : serverBase;
@@ -5414,8 +5477,21 @@ public class MainActivity extends Activity {
         TextView branchLabel = text("Filial: " + displayName, 15, MUTED, true);
         body.addView(branchLabel);
         spacer(body, 10);
+        LinearLayout reservationActions = new LinearLayout(this);
+        reservationActions.setOrientation(LinearLayout.HORIZONTAL);
         Button create = button("＋ Yeni rezervasiya", BLUE, Color.WHITE);
-        body.addView(create);
+        Button changeBranch = button("Filial dəyiş ▾", CARD, BLUE);
+        create.setTextSize(14);
+        changeBranch.setTextSize(14);
+        // Keep both buttons in one row, with a little more width for creation.
+        create.setPadding(dp(7), 0, dp(7), 0);
+        changeBranch.setPadding(dp(7), 0, dp(7), 0);
+        LinearLayout.LayoutParams createLp = new LinearLayout.LayoutParams(0, dp(52), 1.25f);
+        createLp.setMargins(0, 0, dp(8), 0);
+        reservationActions.addView(create, createLp);
+        reservationActions.addView(changeBranch, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        body.addView(reservationActions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        changeBranch.setOnClickListener(v -> showReservationBranchPicker(displayBranch, branch, session, master, changeBranch));
         create.setEnabled(branch > 0);
         if (branch > 0) create.setOnClickListener(v -> {
             if (reservationScopeMatches(session, master, branch)) showReservationForm("", displayBranch, displayName);
@@ -5446,11 +5522,8 @@ public class MainActivity extends Activity {
                     }
                     JSONArray items = result.optJSONArray("reservations");
                     if (items == null) { list.addView(empty("Server rezervasiya siyahısını qaytarmadı.")); return; }
-                    ArrayList<JSONObject> active = new ArrayList<>();
-                    for (int i = 0; i < items.length(); i++) {
-                        JSONObject item = items.optJSONObject(i);
-                        if (item != null && "waiting".equalsIgnoreCase(item.optString("status"))) active.add(item);
-                    }
+                    String expectedRowBranch = displayBranch > 0 ? "mfb:" + displayBranch : result.optString("branch_id", "");
+                    ArrayList<JSONObject> active = activeReservationsForBranch(items, expectedRowBranch);
                     active.sort((a,b) -> a.optString("reserved_for").compareTo(b.optString("reserved_for")));
                     if (active.isEmpty()) list.addView(empty("Aktiv rezervasiya yoxdur."));
                     for (JSONObject item : active) {
@@ -5500,6 +5573,17 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private static ArrayList<JSONObject> activeReservationsForBranch(JSONArray items, String expectedBranchId) {
+        ArrayList<JSONObject> active = new ArrayList<>();
+        if (items == null || expectedBranchId == null || expectedBranchId.isEmpty()) return active;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && "waiting".equalsIgnoreCase(item.optString("status"))
+                    && expectedBranchId.equals(item.optString("branch_id", ""))) active.add(item);
+        }
+        return active;
     }
 
     private void showReservationForm(String localBranch, int defaultBranch, String branchName) {

@@ -1,11 +1,11 @@
-Marakana Mobile v188 — İcarə təhvil alanın adı (v185 funksiyaları saxlanılıb)
+Marakana Mobile v198 — İcarə təhvil alanın adı (v185 funksiyaları saxlanılıb)
 
 1. Layihə ZIP-ni çıxarın, içindəki .github/, app/, build.gradle, settings.gradle və digər
    layihə fayllarını GitHub repository kökünə yerləşdirin (köhnə faylları əvəz edin).
-2. GitHub Actions → Build Marakana Mobile Native v188 RELEASE APK iş axınını çalışdırın.
-3. Artifact: MarakanaMobile-v188-permanent-update-apk
-   APK adı: MarakanaMobile-v188-release.apk
-   Android versionCode: 188, versionName: 3.5.49-native-v188.
+2. GitHub Actions → Build Marakana Mobile Native v198 RELEASE APK iş axınını çalışdırın.
+3. Artifact: MarakanaMobile-v198-permanent-update-apk
+   APK adı: MarakanaMobile-v198-release.apk
+   Android versionCode: 198, versionName: 3.5.59-native-v198.
 4. Eyni daimi keystore və MARAKANA_KEYSTORE_* GitHub secrets-ləri lazımdır.
    İmzasız və ya başqa sertifikatla build edilmiş APK əvvəlki quraşdırmanı yeniləyə bilməz.
 5. APK-ni WordPress Marakana Mobile Yeniləmələr plaginindən paylaşın.
