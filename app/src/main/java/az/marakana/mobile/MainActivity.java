@@ -7764,8 +7764,17 @@ public class MainActivity extends Activity {
         return clean;
     }
 
+    // Normalize on submit, never while typing a partial country code or number.
+    private String accountSalesPhone(String value) {
+        String raw = value == null ? "" : value.trim();
+        String clean = raw.replaceAll("[\\s().\\p{Zs}-]+", "");
+        if (clean.startsWith("00")) clean = "+" + clean.substring(2);
+        if (clean.startsWith("+")) return clean;
+        return clean.matches("[0-9]+") ? normalizeAzerbaijanPhone(clean) : raw;
+    }
+
     private void sendAccountSalesInfoWhatsApp(JSONObject row) {
-        String phone = normalizeWhatsAppPhone(row.optString("phone", ""));
+        String phone = accountSalesPhone(row.optString("phone", "")).replaceAll("[^0-9]", "");
         if (phone.isEmpty()) {
             toast("Bu hesab üçün müştəri telefon nömrəsi yoxdur.");
             return;
@@ -8129,7 +8138,7 @@ public class MainActivity extends Activity {
         spacer(body, 6);
 
         EditText customer = accountField(body, "Ad soyad *", "Kliklə müştəri seç və ya axtar", record.optString("customer_name", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        EditText phone = accountField(body, "Telefon *", "0705603030", record.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
+        EditText phone = accountField(body, "Telefon *", "0501234567 və ya +7 912 345 67 89", record.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
         keepAccountSalesFieldVisible(sv, phone);
         customer.setFocusable(false);
         customer.setClickable(true);
@@ -8192,7 +8201,7 @@ public class MainActivity extends Activity {
         final EditText transactionSecretCodeField = transactionSecretCode;
         save.setOnClickListener(v -> {
             String customerValue = customer.getText().toString().trim();
-            String phoneValue = normalizeAzerbaijanPhone(phone.getText().toString().trim());
+            String phoneValue = accountSalesPhone(phone.getText().toString().trim());
             phone.setText(phoneValue);
             if (customerValue.isEmpty() || phoneValue.isEmpty()) {
                 toast((rental ? "İcarə" : "Satış") + " üçün müştəri adı və telefon məcburidir.");
@@ -8424,7 +8433,7 @@ public class MainActivity extends Activity {
         if ("Universal".equalsIgnoreCase(editingAccountType)) editingAccountType = "Universal PS5";
         Spinner type = accountSpinnerField(body, "Növ *", new String[]{"Online", "Universal PS4", "Universal PS5"}, editingAccountType);
         EditText customer = accountField(body, "Ad soyad", "Kliklə müştəri seç və ya axtar", record.optString("customer_name", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        EditText phone = accountField(body, "Telefon", "0705603030", record.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
+        EditText phone = accountField(body, "Telefon", "0501234567 və ya +7 912 345 67 89", record.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
         keepAccountSalesFieldVisible(sv, phone);
         customer.setFocusable(false);
         customer.setClickable(true);
@@ -8535,7 +8544,7 @@ public class MainActivity extends Activity {
                     payload.put("sale_date", "");
                 } else {
                     payload.put("customer_name", customer.getText().toString());
-                    String normalizedPhone = normalizeAzerbaijanPhone(phone.getText().toString());
+                    String normalizedPhone = accountSalesPhone(phone.getText().toString());
                     phone.setText(normalizedPhone);
                     payload.put("phone", normalizedPhone);
                     payload.put("sale_date", accountSalesDateForApi(date.getText().toString()));
@@ -9710,13 +9719,13 @@ public class MainActivity extends Activity {
     }
 
     private boolean accountSalesCustomerPhoneExists(String phoneValue, String excludePhone) {
-        String normalized = normalizeAzerbaijanPhone(phoneValue == null ? "" : phoneValue);
-        String excluded = normalizeAzerbaijanPhone(excludePhone == null ? "" : excludePhone);
+        String normalized = accountSalesPhone(phoneValue == null ? "" : phoneValue);
+        String excluded = accountSalesPhone(excludePhone == null ? "" : excludePhone);
         if (normalized.isEmpty()) return false;
         for (int i = 0; i < accountSalesCustomerChoices.length(); i++) {
             JSONObject row = accountSalesCustomerChoices.optJSONObject(i);
             if (row == null) continue;
-            String existing = normalizeAzerbaijanPhone(row.optString("phone", ""));
+            String existing = accountSalesPhone(row.optString("phone", ""));
             if (existing.isEmpty()) continue;
             if (!excluded.isEmpty() && existing.equals(excluded)) continue;
             if (existing.equals(normalized)) return true;
@@ -9739,9 +9748,8 @@ public class MainActivity extends Activity {
 
         TextView phoneLabel = text("Telefon *", 13, MUTED, true);
         box.addView(phoneLabel);
-        EditText customerPhone = input("0705603030");
+        EditText customerPhone = input("0501234567 və ya +7 912 345 67 89");
         customerPhone.setInputType(InputType.TYPE_CLASS_PHONE);
-        installPhoneAutoFormat(customerPhone);
         box.addView(customerPhone);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
@@ -9752,7 +9760,7 @@ public class MainActivity extends Activity {
                 .create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String nameValue = customerName.getText().toString().trim();
-            String phoneValue = normalizeAzerbaijanPhone(customerPhone.getText().toString().trim());
+            String phoneValue = accountSalesPhone(customerPhone.getText().toString().trim());
             customerPhone.setText(phoneValue);
             if (nameValue.isEmpty()) {
                 toast("Ad soyad boş ola bilməz.");
@@ -9809,7 +9817,7 @@ public class MainActivity extends Activity {
         c.addView(info);
 
         EditText customerName = accountField(c, "Ad soyad *", "CAN EMRE", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        EditText customerPhone = accountField(c, "Telefon *", "0705603030", "", InputType.TYPE_CLASS_PHONE);
+        EditText customerPhone = accountField(c, "Telefon *", "0501234567 və ya +7 912 345 67 89", "", InputType.TYPE_CLASS_PHONE);
 
         Button saveCustomer = button("Müştərini yarat", BLUE, Color.WHITE);
         c.addView(saveCustomer);
@@ -9817,7 +9825,7 @@ public class MainActivity extends Activity {
 
         saveCustomer.setOnClickListener(v -> {
             String nameValue = customerName.getText().toString().trim();
-            String phoneValue = normalizeAzerbaijanPhone(customerPhone.getText().toString().trim());
+            String phoneValue = accountSalesPhone(customerPhone.getText().toString().trim());
             customerPhone.setText(phoneValue);
             if (nameValue.isEmpty()) {
                 toast("Ad soyad boş ola bilməz.");
@@ -9853,9 +9861,8 @@ public class MainActivity extends Activity {
         EditText e = input(hint);
         e.setInputType(inputType);
         String initialValue = value == null ? "" : value;
-        if (inputType == InputType.TYPE_CLASS_PHONE) initialValue = normalizeAzerbaijanPhone(initialValue);
+        if (inputType == InputType.TYPE_CLASS_PHONE) initialValue = accountSalesPhone(initialValue);
         e.setText(initialValue);
-        if (inputType == InputType.TYPE_CLASS_PHONE) installPhoneAutoFormat(e);
         body.addView(e);
         spacer(body, 10);
         return e;
@@ -9998,7 +10005,7 @@ public class MainActivity extends Activity {
         card.addView(text("Müştəri məlumatları", 17, TEXT, true));
         spacer(card, 6);
         EditText customerName = accountField(card, "Ad soyad *", "CAN EMRE", customer.optString("customer_name", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        EditText customerPhone = accountField(card, "Telefon *", "0705603030", customer.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
+        EditText customerPhone = accountField(card, "Telefon *", "0501234567 və ya +7 912 345 67 89", customer.optString("phone", ""), InputType.TYPE_CLASS_PHONE);
 
         TextView note = text("Buradan müştərinin ad soyadını və ya telefon nömrəsini düzəldə bilərsən.", 12, MUTED, false);
         note.setPadding(dp(4), dp(4), dp(4), dp(10));
@@ -10010,7 +10017,7 @@ public class MainActivity extends Activity {
 
         save.setOnClickListener(v -> {
             String nameValue = customerName.getText().toString().trim();
-            String phoneValue = normalizeAzerbaijanPhone(customerPhone.getText().toString().trim());
+            String phoneValue = accountSalesPhone(customerPhone.getText().toString().trim());
             customerPhone.setText(phoneValue);
 
             if (nameValue.isEmpty()) {
@@ -10023,7 +10030,7 @@ public class MainActivity extends Activity {
                 customerPhone.requestFocus();
                 return;
             }
-            String oldPhoneValue = normalizeAzerbaijanPhone(customer.optString("phone", ""));
+            String oldPhoneValue = accountSalesPhone(customer.optString("phone", ""));
             if (accountSalesCustomerPhoneExists(phoneValue, oldPhoneValue)) {
                 toast("Bu telefon nömrəsi başqa müştəridə artıq qeydiyyatdadır.");
                 customerPhone.requestFocus();
