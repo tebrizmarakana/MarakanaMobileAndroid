@@ -7764,6 +7764,20 @@ public class MainActivity extends Activity {
         return clean;
     }
 
+    private static CharSequence filterAccountPhoneSpaces(CharSequence source, int start, int end) {
+        String input = source.subSequence(start, end).toString();
+        String compact = input.replaceAll("[\\s\\p{Z}\\u0085\\u200B\\uFEFF]+", "");
+        return compact.equals(input) ? null : compact;
+    }
+
+    private void installAccountPhoneSpacing(EditText field) {
+        android.text.InputFilter[] old = field.getFilters();
+        android.text.InputFilter[] filters = new android.text.InputFilter[old.length + 1];
+        filters[0] = (src, start, end, dest, from, to) -> filterAccountPhoneSpaces(src, start, end);
+        System.arraycopy(old, 0, filters, 1, old.length);
+        field.setFilters(filters);
+    }
+
     // Normalize on submit, never while typing a partial country code or number.
     private String accountSalesPhone(String value) {
         String raw = value == null ? "" : value.trim();
@@ -7794,6 +7808,8 @@ public class MainActivity extends Activity {
             message.append("🎮 *Oyun:* ").append(gameName).append("\n");
         }
         message.append("📧 *E-mail:* ").append(row.optString("email", "—")).append("\n");
+        String password = row.optString("account_password", "");
+        if (!password.isEmpty()) message.append("🔑 *Şifrə:* ").append(password).append("\n");
         // v182: Məlumatı göndər — yalnız bu hesaba məxsus, doldurulmuş Məxfi kodu
         // müştəriyə WhatsApp mesajında göstər. Boş kod üçün heç bir sətir əlavə etmə.
         String secretCode = row.optString("secret_code", "").trim();
@@ -7814,7 +7830,7 @@ public class MainActivity extends Activity {
         message.append("🆔 *Hesab ID:* ").append(row.optInt("id", 0)).append("\n");
         message.append("\n🎮 *Marakana Game Center*");
 
-        openWhatsAppChooser(phone, message.toString());
+        openWhatsAppChooser(phone, message.toString(), !password.isEmpty());
     }
 
     private void confirmAccountSalesRentalReturned(JSONObject row, String sourceSection) {
@@ -8305,11 +8321,15 @@ public class MainActivity extends Activity {
                 ? record.optString("email", "")
                 : (prefillEmail == null ? "" : prefillEmail.trim());
         EditText email = accountField(body, "E-mail *", "example@mail.com", initialEmail, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        final String originalPassword = editing ? record.optString("account_password", "") : "tm19901990";
+        final EditText accountPassword = accountField(body, "Şifrə", "Hesab şifrəsi (istəyə bağlı)",
+                originalPassword, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        accountPassword.setSaveEnabled(false);
         EditText secretCodeField = null;
         if (editing) {
             // Məxfi kod bu konkret hesab sətrinə/ID-yə aiddir. Eyni e-maildəki başqa
             // Online / Universal PS4 / Universal PS5 və kopyalanmış hesabların koduna toxunmur.
-            secretCodeField = accountField(body, "Məxfi kod", "Məsələn: şifrə və ya giriş kodu", record.optString("secret_code", ""), InputType.TYPE_CLASS_TEXT);
+            secretCodeField = accountField(body, "Məxfi kod", "Giriş kodu (istəyə bağlı)", record.optString("secret_code", ""), InputType.TYPE_CLASS_TEXT);
         }
         // Lambda daxilində istifadə olunduğu üçün final istinad saxlayırıq.
         // Bu yalnız Java compile xətasını aradan qaldırır, məntiqi dəyişmir.
@@ -8421,6 +8441,7 @@ public class MainActivity extends Activity {
                             game.getText().toString(),
                             mail,
                             amount,
+                            accountPassword.getText().toString(),
                             returnSection
                     );
                 });
@@ -8533,6 +8554,9 @@ public class MainActivity extends Activity {
                 payload.put("game_ids", accountSalesGameIdsForSelection(game.getText().toString()));
                 payload.put("account_type", String.valueOf(type.getSelectedItem()));
                 payload.put("email", email.getText().toString());
+                if (!originalPassword.equals(accountPassword.getText().toString())) {
+                    payload.put("account_password", accountPassword.getText().toString());
+                }
                 payload.put("secret_code", secretCode == null ? "" : secretCode.getText().toString());
                 payload.put("price", price.getText().toString());
                 payload.put("console", "Satılmayıb".equals(selectedStatus) ? "" : selectedEditConsole);
@@ -8675,7 +8699,7 @@ public class MainActivity extends Activity {
         return TextUtils.join(", ", existing);
     }
 
-    private void showAccountSalesCreateTypeDialog(String gameName, String email, String price, String sourceSection) {
+    private void showAccountSalesCreateTypeDialog(String gameName, String email, String price, String password, String sourceSection) {
         String requestedGame = gameName == null ? "" : gameName.trim();
         String mail = email == null ? "" : email.trim();
         String amount = price == null ? "" : price.trim();
@@ -8799,6 +8823,7 @@ public class MainActivity extends Activity {
                 // v106 server hər növ üçün secret_codes xəritəsini istifadə edir.
                 // secret_code yalnız geriyə uyğunluq üçündür; birdən çox növ seçiləndə
                 // köhnə serverin eyni kodu bütün sətrlərə yaymaması üçün boş göndərilir.
+                payload.put("account_password", password);
                 payload.put("secret_codes", secretCodes);
                 payload.put("secret_code", selectedTypes.length() == 1 ? firstSelectedSecret : "");
                 payload.put("price", amount);
@@ -9750,6 +9775,7 @@ public class MainActivity extends Activity {
         box.addView(phoneLabel);
         EditText customerPhone = input("0501234567 və ya +7 912 345 67 89");
         customerPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        installAccountPhoneSpacing(customerPhone);
         box.addView(customerPhone);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
@@ -9861,7 +9887,10 @@ public class MainActivity extends Activity {
         EditText e = input(hint);
         e.setInputType(inputType);
         String initialValue = value == null ? "" : value;
-        if (inputType == InputType.TYPE_CLASS_PHONE) initialValue = accountSalesPhone(initialValue);
+        if (inputType == InputType.TYPE_CLASS_PHONE) {
+            installAccountPhoneSpacing(e);
+            initialValue = accountSalesPhone(initialValue);
+        }
         e.setText(initialValue);
         body.addView(e);
         spacer(body, 10);
@@ -10641,14 +10670,18 @@ public class MainActivity extends Activity {
     }
 
     private void openWhatsAppChooser(String phone, String message) {
+        openWhatsAppChooser(phone, message, false);
+    }
+
+    private void openWhatsAppChooser(String phone, String message, boolean privateAccount) {
         final String standardPackage = "com.whatsapp";
         final String businessPackage = "com.whatsapp.w4b";
         boolean hasStandard = isPackageInstalled(standardPackage);
         boolean hasBusiness = isPackageInstalled(businessPackage);
 
         String savedPackage = prefs.getString(KEY_WHATSAPP_PACKAGE, "");
-        if (!savedPackage.isEmpty() && isPackageInstalled(savedPackage)) {
-            openWhatsAppPackage(savedPackage, phone, message);
+        if (("com.whatsapp".equals(savedPackage) || "com.whatsapp.w4b".equals(savedPackage)) && isPackageInstalled(savedPackage)) {
+            openWhatsAppPackage(savedPackage, phone, message, privateAccount);
             return;
         }
 
@@ -10676,12 +10709,12 @@ public class MainActivity extends Activity {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                     if (remember.isChecked()) prefs.edit().putString(KEY_WHATSAPP_PACKAGE, standardPackage).apply();
                     dialog.dismiss();
-                    openWhatsAppPackage(standardPackage, phone, message);
+                    openWhatsAppPackage(standardPackage, phone, message, privateAccount);
                 });
                 dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                     if (remember.isChecked()) prefs.edit().putString(KEY_WHATSAPP_PACKAGE, businessPackage).apply();
                     dialog.dismiss();
-                    openWhatsAppPackage(businessPackage, phone, message);
+                    openWhatsAppPackage(businessPackage, phone, message, privateAccount);
                 });
             });
             dialog.show();
@@ -10689,14 +10722,18 @@ public class MainActivity extends Activity {
         }
 
         if (hasBusiness) {
-            openWhatsAppPackage(businessPackage, phone, message);
+            openWhatsAppPackage(businessPackage, phone, message, privateAccount);
             return;
         }
         if (hasStandard) {
-            openWhatsAppPackage(standardPackage, phone, message);
+            openWhatsAppPackage(standardPackage, phone, message, privateAccount);
             return;
         }
 
+        if (privateAccount) {
+            toast("Şifrə göndərmək üçün WhatsApp və ya WhatsApp Business quraşdırın.");
+            return;
+        }
         try {
             String url = "https://wa.me/" + phone + "?text=" + urlEncode(message);
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -10714,8 +10751,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openWhatsAppPackage(String packageName, String phone, String message) {
-        String url = "https://wa.me/" + phone + "?text=" + urlEncode(message);
+    private void openWhatsAppPackage(String packageName, String phone, String message, boolean privateAccount) {
+        String url = privateAccount
+                ? "whatsapp://send?phone=" + phone + "&text=" + Uri.encode(message)
+                : "https://wa.me/" + phone + "?text=" + urlEncode(message);
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.setPackage(packageName);
         try {
