@@ -7247,24 +7247,42 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Müştəri tarixçəsi kimi köhnə köməkçi görünüşlərdə əvvəlki 1 saniyəlik hold saxlanılır.
+        final boolean purchase = "customer".equals(section);
+        final long delay = purchase ? 2000L : 1000L;
         final Handler holdHandler = new Handler(Looper.getMainLooper());
         final float[] down = new float[2];
         final int moveTolerance = dp(12);
-        final Runnable openActions = () -> showAccountSalesRecordActions(row, settings, section);
+        final Runnable openActions = () -> {
+            if (!card.isShown() || !card.hasWindowFocus()) return;
+            if (!purchase) {
+                showAccountSalesRecordActions(row, settings, section);
+                return;
+            }
+            if (row.optInt("id", 0) <= 0) {
+                toast("Alış tapılmadı. Siyahını yeniləyin.");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(row.optString("game_name", "Oyun"))
+                    .setItems(new String[]{"Düzənlə"}, (dialog, which) ->
+                            showAccountSalesForm(row, settings, "customer"))
+                    .setNegativeButton("Ləğv et", null)
+                    .show();
+        };
         card.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     down[0] = event.getX();
                     down[1] = event.getY();
                     holdHandler.removeCallbacks(openActions);
-                    holdHandler.postDelayed(openActions, 1000L);
+                    holdHandler.postDelayed(openActions, delay);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (Math.abs(event.getX() - down[0]) > moveTolerance || Math.abs(event.getY() - down[1]) > moveTolerance) {
                         holdHandler.removeCallbacks(openActions);
                     }
                     return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     holdHandler.removeCallbacks(openActions);
@@ -9946,7 +9964,9 @@ public class MainActivity extends Activity {
         LinearLayout summary = card();
         summary.addView(text(customer.optString("customer_name", "Müştəri"), 18, TEXT, true));
         summary.addView(text(phone, 13, MUTED, false));
-        summary.addView(text(customer.optInt("game_count", 0) + " alış  •  " + customer.optString("total_amount_formatted", ""), 13, TEXT, true));
+        TextView purchaseTotal = text("", 13, TEXT, true);
+        summary.addView(purchaseTotal);
+        summary.addView(text("Düzəliş üçün oyunu 2 saniyə basılı saxlayın.", 12, MUTED, false));
         body.addView(summary);
         LinearLayout host = new LinearLayout(this);
         host.setOrientation(LinearLayout.VERTICAL);
@@ -9955,6 +9975,15 @@ public class MainActivity extends Activity {
         loadAccountSalesJson("/customer?phone=" + urlEncode(phone), result -> {
             host.removeAllViews();
             JSONArray records = result.optJSONArray("records");
+            int soldCount = 0;
+            long totalCents = 0;
+            for (int i = 0; records != null && i < records.length(); i++) {
+                JSONObject item = records.optJSONObject(i);
+                if (item == null || !"Satılıb".equals(item.optString("stock_status", ""))) continue;
+                soldCount++;
+                totalCents += Math.round(item.optDouble("price", 0) * 100);
+            }
+            purchaseTotal.setText(soldCount + " alış  •  " + money(totalCents / 100.0));
             if (records == null || records.length() == 0) {
                 host.addView(empty("Alış tarixçəsi yoxdur."));
                 return;
